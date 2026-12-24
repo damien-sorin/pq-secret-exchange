@@ -539,6 +539,11 @@ async function initMyKeys(regenerate = false) {
     displayElement('myPublicBundleOut', publicBundle);
     
     hideErrorBox('step1-hint-box');
+    if (validatedPeerBundleValue !== null && getElement('peerPublicBundleIn').readOnly &&
+        !appState.locks.publicKeyLocked) {
+      lockPublicKey();
+      showStepHint(2, 'hintSendBundleValidated');
+    }
     updateKeyStatusUI();
     updatePeerBundleActionUI();
     updateHintUI(1);
@@ -659,7 +664,10 @@ function processPeerBundle() {
     appState.peer.classicalPk = classicalPublicKey;
     appState.peer.nonce = nonce;
     validatedPeerBundleValue = field.value;
+    field.readOnly = true;
     hideErrorBox('step3-hint-box');
+    if (appState.keys.publicBundle && !appState.locks.publicKeyLocked) lockPublicKey();
+    if (appState.locks.publicKeyLocked) showStepHint(2, 'hintSendBundleValidated');
     showStepHint(3, 'peerBundleFormatValid', 2000);
   }
   updateCiphertextStatusUI();
@@ -668,15 +676,23 @@ function processPeerBundle() {
 
 function updatePeerBundleActionUI() {
   const field = getElement('peerPublicBundleIn');
-  getElement('generateSecretButton').disabled = !appState.keys.publicBundle ||
+  getElement('generateSecretButton').disabled = !appState.locks.publicKeyLocked || !appState.keys.publicBundle ||
     !appState.peer.bundle || validatedPeerBundleValue !== field.value ||
-    field.readOnly || peerBundleGenerating;
+    (field.readOnly && appState.currentStep >= 3 && appState.ciphertextReady) ||
+    peerBundleGenerating;
 }
 
 async function generateSecret() {
   const field = getElement('peerPublicBundleIn');
-  if (appState.currentStep < 1 || appState.currentStep > 3 || field.readOnly || peerBundleGenerating) return;
-  if (field.value !== validatedPeerBundleValue) processPeerBundle();
+  if (appState.currentStep < 1 || appState.currentStep > 3 || peerBundleGenerating ||
+      (field.readOnly && appState.currentStep >= 3 && appState.ciphertextReady)) return;
+  if (field.value !== validatedPeerBundleValue) {
+    if (field.readOnly) {
+      showErrorBox('step3-hint-box', localizedError('invalidBundleFormat'), ['peerPublicBundleIn']);
+      return;
+    }
+    processPeerBundle();
+  }
   if (!appState.peer.bundle || !appState.keys.publicBundle) {
     updatePeerBundleActionUI();
     return;
@@ -685,6 +701,7 @@ async function generateSecret() {
   if (!appState.locks.publicKeyLocked) return;
   const attempt = ++peerBundleAttempt;
   peerBundleGenerating = true;
+  field.readOnly = true;
   clearStepHint(3);
   hideErrorBox('step3-hint-box');
   updatePeerBundleActionUI();
@@ -692,6 +709,7 @@ async function generateSecret() {
     const generated = await regenerateCiphertext();
     if (attempt !== peerBundleAttempt) return;
     if (!generated) {
+      field.readOnly = false;
       hideErrorBox('ciphertext-hint-box');
       showErrorBox('step3-hint-box', localizedError('ciphertextGenerationError'));
       updateCiphertextStatusUI();
@@ -706,6 +724,7 @@ async function generateSecret() {
   } catch (err) {
     if (attempt !== peerBundleAttempt) return;
     console.error("Error processing peer bundle:", err);
+    field.readOnly = false;
     clearGeneratedCiphertextState();
     appState.locks.ciphertextLocked = false;
     showErrorBox('step3-hint-box', err);

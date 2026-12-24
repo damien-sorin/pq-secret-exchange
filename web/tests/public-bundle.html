@@ -420,22 +420,42 @@
         }
         const earlyPartnerInput = app.document.getElementById('peerPublicBundleIn');
         const earlyGenerateButton = app.document.getElementById('generateSecretButton');
-        earlyPartnerInput.value = app.document.getElementById('myPublicBundleOut').value;
-        earlyPartnerInput.dispatchEvent(new app.Event('input', { bubbles: true }));
-        assert(!earlyGenerateButton.disabled && !earlyPartnerInput.readOnly &&
-          app.document.getElementById('step-1').classList.contains('active') &&
-          !app.document.getElementById('myCiphertextOut').value,
-          'Valid input before locking did not enable the action without advancing');
         earlyPartnerInput.value = '!';
         earlyPartnerInput.dispatchEvent(new app.Event('input', { bubbles: true }));
-        assert(earlyGenerateButton.disabled && earlyPartnerInput.getAttribute('aria-invalid') === 'true',
-          'Editing a valid input to an invalid value did not disable the action');
+        assert(earlyGenerateButton.disabled && !earlyPartnerInput.readOnly &&
+          !app.eval('appState.locks.publicKeyLocked') &&
+          earlyPartnerInput.getAttribute('aria-invalid') === 'true',
+          'Invalid input locked a bundle or enabled the action');
         earlyPartnerInput.value = app.document.getElementById('myPublicBundleOut').value;
         earlyPartnerInput.dispatchEvent(new app.Event('input', { bubbles: true }));
+        assert(!earlyGenerateButton.disabled && earlyPartnerInput.readOnly &&
+          app.eval('appState.locks.publicKeyLocked') &&
+          app.document.getElementById('lockPublicKeyButton').disabled &&
+          !app.document.getElementById('copyPublicBundleButton').disabled &&
+          app.document.getElementById('step2-info').textContent === 'Sende dein Public Bundle an deinen Partner.' &&
+          app.document.getElementById('step-1').classList.contains('active') &&
+          !app.document.getElementById('myCiphertextOut').value,
+          'Valid input did not lock both bundles and enable the action without advancing');
+        const automaticallyFixedBundle = app.document.getElementById('myPublicBundleOut').value;
+        await app.initMyKeys(true);
+        assert(app.document.getElementById('myPublicBundleOut').value === automaticallyFixedBundle,
+          'Automatic locking did not stop local bundle regeneration');
         await app.generateSecret();
         assert(app.eval('appState.locks.publicKeyLocked') && earlyPartnerInput.readOnly &&
           app.document.getElementById('step-2').classList.contains('active'),
-          'Generating without a prior lock did not lock the public bundle and advance');
+          'Generating after automatic locking did not advance');
+        app.resetFromStep(1);
+        const earlyBundle = app.document.getElementById('myPublicBundleOut').value;
+        app.eval('appState.keys.publicBundle = null');
+        earlyPartnerInput.value = earlyBundle;
+        earlyPartnerInput.dispatchEvent(new app.Event('input', { bubbles: true }));
+        assert(earlyPartnerInput.readOnly && earlyGenerateButton.disabled &&
+          !app.eval('appState.locks.publicKeyLocked'),
+          'Partner input was not locked while waiting for the local bundle');
+        await app.initMyKeys();
+        assert(app.eval('appState.locks.publicKeyLocked') && !earlyGenerateButton.disabled &&
+          app.document.getElementById('step2-info').textContent === 'Sende dein Public Bundle an deinen Partner.',
+          'The local bundle was not locked when generation finished');
         app.resetFromStep(1);
         const frozenPreview = preview.value;
         optionsToggle.click();
@@ -909,7 +929,7 @@
           'Cleared input did not show the required-field error');
 
         enterPeerBundle(encodeBytes(new Uint8Array(1632).fill(255)));
-        assert(!generateButton.disabled && step2Info.textContent.includes('Format'),
+        assert(peerInput.readOnly && !generateButton.disabled && step2Info.textContent.includes('Format'),
           'A correctly sized bundle was not format-validated');
         await app.generateSecret();
         assert(!peerInput.readOnly && !generateButton.disabled && step2Hint.classList.contains('error') &&
@@ -924,6 +944,15 @@
           assert(!peerInput.readOnly && app.document.getElementById('lockCiphertextButton').disabled &&
             !generateButton.disabled && step2Hint.classList.contains('error'),
             'Failed generation locked the input or prevented retrying');
+          app.regenerateCiphertext = async () => {
+            app.displayElement('myCiphertextOut', 'ciphertext');
+            app.eval('appState.ciphertextReady = true');
+            return true;
+          };
+          await app.generateSecret();
+          assert(peerInput.readOnly && app.document.getElementById('step-2').classList.contains('active'),
+            'Retrying generation did not lock the input and advance');
+          app.resetFromStep(3);
         } finally {
           app.regenerateCiphertext = generateForValidInput;
         }
@@ -938,10 +967,10 @@
         try {
           assert(processCalls === 0 && !peerInput.readOnly, 'Invalid input was processed');
           enterPeerBundle(`  ${base64.slice(0, 40)}\n${base64.slice(40)}  `);
-          assert(processCalls === 0 && !peerInput.readOnly && !generateButton.disabled &&
+          assert(processCalls === 0 && peerInput.readOnly && !generateButton.disabled &&
             app.document.getElementById('step-1').classList.contains('active') &&
             step2Info.textContent.includes('Format') && !step2Hint.classList.contains('error'),
-            'Valid input did not enable the action and show the format-validation message');
+            'Valid input did not lock the field, enable the action and show the format-validation message');
           await new Promise((resolve) => setTimeout(resolve, 2100));
           assert(step2Info.hidden && !generateButton.disabled,
             'Validation success did not expire while keeping the action enabled');
@@ -1027,14 +1056,15 @@
         try {
           enterPeerBundle(base64);
           const pending = app.generateSecret();
-          assert(!peerInput.readOnly, 'Input was locked while generation was pending');
+          assert(peerInput.readOnly, 'Validated input was editable while generation was pending');
+          app.resetFromStep(3);
           enterPeerBundle('!');
           finishGeneration(true);
           await pending;
           assert(peerInput.value === '!' && !peerInput.readOnly &&
             peerInput.getAttribute('aria-invalid') === 'true' &&
             app.document.getElementById('lockCiphertextButton').disabled,
-            'A stale successful result locked or changed an edited input');
+            'A stale successful result locked or changed input after reset');
         } finally {
           app.regenerateCiphertext = generateForValidInput;
         }
@@ -1044,7 +1074,7 @@
         try {
           enterPeerBundle(base64);
           const pending = app.generateSecret();
-          assert(!peerInput.readOnly, 'Input was locked while generation was pending');
+          assert(peerInput.readOnly, 'Validated input was editable while generation was pending');
           app.resetFromStep(3);
           rejectGeneration(new Error('Late generation failure'));
           await pending;

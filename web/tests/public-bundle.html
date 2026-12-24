@@ -1045,6 +1045,12 @@
             const assertSingleLine = () => {
               assert(layoutFields.every((field) => field.scrollHeight <= oneLineHeight(field) + 1),
                 'A full hexadecimal secret wrapped in a wide viewport');
+              const output = layoutFields[1];
+              const style = app.getComputedStyle(output);
+              const expected = oneLineHeight(output) + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+              assert(Math.abs(parseFloat(style.minHeight) - expected) < 1 &&
+                Math.abs(output.getBoundingClientRect().height - expected) < 1,
+                'Shared-secret output does not have a one-line minimum and initial height');
             };
             assertSingleLine();
             app.document.body.style.setProperty('--code-font', '"Courier New", monospace');

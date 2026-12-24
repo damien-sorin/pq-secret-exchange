@@ -1,0 +1,1414 @@
+/**
+ * PQ-KEM Key Exchange - Application Logic
+ * 
+ * This file contains all business logic and UI handlers
+ * Uses the crypto-agile API layer (CryptoAPI) for cryptographic operations
+ */
+
+// ============================================================================
+// 1. APPLICATION STATE
+// ============================================================================
+
+// Internal phases are grouped into three visible steps.
+const STEPS = [0, 1, 2, 3, 4, 5].map((id) => ({ id }));
+
+// Global app state
+const appState = {
+  currentStep: 0,
+  hints: new Map(), // step -> hint text
+  completed: new Set(), // step -> completed
+  
+  // Key material
+  keys: {
+    pq: { pk: null, sk: null },
+    classical: { pk: null, sk: null },
+    nonce: null,
+    publicBundle: null,
+  },
+  
+  // Peer information
+  peer: {
+    bundle: null,
+    pqPk: null,
+    classicalPk: null,
+    nonce: null,
+  },
+  
+  // Shared secrets
+  secrets: {
+    pq: null,
+    pqFromPeer: null,
+    classical: null,
+    final: null,
+    rawPassword: null,
+    sasDigest: null,
+  },
+  ciphertextReady: false,
+  
+  // UI state
+  locks: {
+    publicKeyLocked: false,
+    ciphertextLocked: false,
+  }
+};
+
+// Entropy pool for all randomness
+const entropyPool = new CryptoAPI.EntropyPool();
+const localizedErrors = new Map();
+const hintTimers = new Map();
+const copyFeedbackTimers = new WeakMap();
+let resetGeneration = 0;
+let peerBundleAttempt = 0;
+let validatedPeerBundleValue = null;
+let peerBundleGenerating = false;
+let peerCiphertextAttempt = 0;
+let initialOptions;
+
+// ============================================================================
+// 2. STEP MANAGEMENT
+// ============================================================================
+
+const NOTICE_ORDER = ['error', 'warning', 'info'];
+const HINT_FIELDS = {
+  hintWaitKey: ['peerPublicBundleIn'],
+  peerBundleFormatValid: ['peerPublicBundleIn'],
+  hintWaitCiphertext: ['peerCiphertextIn'],
+};
+
+function initializeNotices() {
+  const template = getElement('notice-group-template');
+  document.querySelectorAll('.notice-stack').forEach((stack) => {
+    const messages = [...stack.children];
+    if (messages.some((message) => !message.id || !NOTICE_ORDER.includes(message.dataset.notice))) {
+      throw new Error('Invalid notice configuration');
+    }
+    NOTICE_ORDER.forEach((kind) => {
+      const group = template.content.firstElementChild.cloneNode(true);
+      group.classList.add(kind);
+      group.dataset.noticeGroup = kind;
+      group.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+      group.querySelector('.notice-items').append(...messages.filter((message) => message.dataset.notice === kind));
+      stack.append(group);
+    });
+  });
+  refreshNotices();
+}
+
+function refreshNotices() {
+  document.querySelectorAll('[data-notice-group]').forEach((group) => {
+    const count = [...group.querySelector('.notice-items').children].filter((message) => !message.hidden).length;
+    const hidden = count === 0;
+    if (group.hidden !== hidden) group.hidden = hidden;
+    const heading = group.querySelector('.notice-heading');
+    const title = t(`notice${group.dataset.noticeGroup[0].toUpperCase()}${group.dataset.noticeGroup.slice(1)}${count === 1 ? 'One' : 'Many'}`);
+    if (heading.textContent !== title) heading.textContent = title;
+  });
+  document.querySelectorAll('.step-item').forEach((step) => {
+    step.classList.toggle('has-error', !!step.querySelector('[data-notice-group="error"]:not([hidden])'));
+  });
+
+  const notices = [...document.querySelectorAll('.notice-items > [data-notice]')];
+  const noticeIds = new Set(notices.map((notice) => notice.id));
+  document.querySelectorAll('input[id], textarea[id], select[id]').forEach((field) => {
+    const related = notices.filter((notice) => !notice.hidden &&
+      (notice.dataset.noticeFields || '').split(' ').includes(field.id));
+    const level = NOTICE_ORDER.find((kind) => related.some((notice) => notice.dataset.notice === kind));
+    if (level && field.dataset.noticeLevel !== level) field.dataset.noticeLevel = level;
+    else if (!level) delete field.dataset.noticeLevel;
+    if (level === 'error') {
+      if (field.getAttribute('aria-invalid') !== 'true') field.setAttribute('aria-invalid', 'true');
+      field.dataset.noticeInvalid = 'true';
+    } else if (field.dataset.noticeInvalid) {
+      field.removeAttribute('aria-invalid');
+      delete field.dataset.noticeInvalid;
+    }
+    const descriptions = (field.getAttribute('aria-describedby') || '').split(/\s+/)
+      .filter((id) => id && !noticeIds.has(id));
+    descriptions.push(...related.map((notice) => notice.id));
+    if (descriptions.length) {
+      const description = descriptions.join(' ');
+      if (field.getAttribute('aria-describedby') !== description) field.setAttribute('aria-describedby', description);
+    } else {
+      field.removeAttribute('aria-describedby');
+    }
+  });
+}
+
+function setNoticeVisible(id, visible, fieldIds = []) {
+  const notice = getElement(id);
+  if (!notice || !NOTICE_ORDER.includes(notice.dataset.notice) ||
+      !notice.closest(`[data-notice-group="${notice.dataset.notice}"]`)) {
+    throw new Error(`Unknown notice: ${id}`);
+  }
+  if (visible && fieldIds.some((fieldId) => !getElement(fieldId)?.matches('input, textarea, select'))) {
+    throw new Error(`Invalid notice field: ${id}`);
+  }
+  const fields = visible ? fieldIds.join(' ') : '';
+  if (notice.hidden === !visible && (notice.dataset.noticeFields || '') === fields) return;
+  notice.hidden = !visible;
+  notice.dataset.noticeFields = fields;
+  refreshNotices();
+}
+
+function setExplanationsVisible(visible) {
+  document.querySelectorAll('.step-explanation').forEach((el) => {
+    el.hidden = !visible;
+  });
+}
+
+function setLanguage(selectedLanguage) {
+  if (!Object.hasOwn(translations, selectedLanguage)) {
+    throw new Error(`Unsupported language: ${selectedLanguage}`);
+  }
+  language = selectedLanguage;
+  document.documentElement.lang = language;
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    el.textContent = t(el.dataset.i18n, { secretBytes: CryptoAPI.SHARED_SECRET_BYTES });
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+    el.placeholder = t(el.dataset.i18nPlaceholder);
+  });
+  document.querySelectorAll('[data-i18n-aria-label]').forEach((el) => {
+    el.setAttribute('aria-label', t(el.dataset.i18nAriaLabel));
+  });
+  document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+    el.title = t(el.dataset.i18nTitle);
+  });
+  updateKeyStatusUI();
+  updateCiphertextStatusUI();
+  updateEntropyUI();
+  updateOutputCounts();
+  const pad = getElement('entropyPad');
+  pad.textContent = pad.dataset.collected
+    ? t('entropyCollected', { count: entropyPool.getEventCount() })
+    : t('entropyPad');
+  localizedErrors.forEach((error, id) => renderErrorBox(id));
+  STEPS.forEach((step) => updateHintUI(step.id));
+  refreshNotices();
+}
+
+function updateHintUI(stepId) {
+  const hintBox = getElement(`step${stepId}-info`);
+  if (!hintBox) return;
+  const hint = appState.hints.get(stepId);
+  const text = hint ? t(hint) : '';
+  if (hintBox.innerHTML !== text) hintBox.innerHTML = text;
+  setNoticeVisible(hintBox.id, !!hint, HINT_FIELDS[hint] || []);
+}
+
+function clearStepHint(stepId) {
+  const timer = hintTimers.get(stepId);
+  if (timer) {
+    clearTimeout(timer.id);
+    hintTimers.delete(stepId);
+    timer.resolve(false);
+  }
+  appState.hints.delete(stepId);
+  updateHintUI(stepId);
+}
+
+function showStepHint(stepId, hint, durationMs = null) {
+  clearStepHint(stepId);
+  appState.hints.set(stepId, hint);
+  updateHintUI(stepId);
+  if (durationMs === null) return;
+
+  return new Promise((resolve) => {
+    const id = setTimeout(() => {
+      hintTimers.delete(stepId);
+      appState.hints.delete(stepId);
+      updateHintUI(stepId);
+      resolve(true);
+    }, durationMs);
+    hintTimers.set(stepId, { id, resolve });
+  });
+}
+
+/**
+ * Toggle step expand/collapse WITHOUT changing state
+ * @param {string} stepId - Step HTML ID (e.g. "step-1")
+ */
+function toggleStepExpand(stepId) {
+  const el = document.getElementById(stepId);
+  if (!el) return;
+  
+  const isExpanded = el.getAttribute('data-expanded') === 'true';
+  el.setAttribute('data-expanded', isExpanded ? 'false' : 'true');
+  const toggle = el.querySelector('.step-header[aria-expanded]');
+  if (toggle) toggle.setAttribute('aria-expanded', String(!isExpanded));
+  if (stepId === 'step-0' && !isExpanded) refreshOptionsPreview();
+}
+
+/**
+ * Advance to a specific step with optional hint message
+ * @param {number} stepId - Internal step ID (0-5)
+ * @param {string} hint - Translation key for the hint
+ */
+function goToStep(stepId, hint) {
+  const previousStep = document.querySelector('.step-item.active')?.id;
+  appState.currentStep = stepId;
+  if (stepId === 2) {
+    displayElement('myPublicBundleStep2Out', getValue('myPublicBundleOut'));
+  }
+  if (stepId === 4) {
+    displayElement('myCiphertextStep4Out', getValue('myCiphertextOut'));
+  }
+  if (hint) {
+    showStepHint(stepId, hint);
+  }
+  updateStepUI();
+  const activeStep = document.querySelector('.step-item.active');
+  focusFirstStepInput(stepId, { preventScroll: previousStep !== activeStep.id });
+  if (previousStep !== activeStep.id) {
+    activeStep.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  }
+}
+
+function focusFirstStepInput(stepId, options) {
+  const content = stepId === 1 || stepId === 2
+    ? getElement('exchange-content') : getElement(`step${stepId}-content`);
+  const fields = content.querySelectorAll(
+    'input:not([type="hidden"]):not([readonly]):not(:disabled), ' +
+    'textarea:not([readonly]):not(:disabled), select:not(:disabled)'
+  );
+  const firstVisibleField = [...fields].find((field) => field.getClientRects().length > 0);
+  if (firstVisibleField) firstVisibleField.focus(options);
+}
+
+/**
+ * Update UI to reflect current step state
+ */
+function updateStepUI() {
+  const hasPartnerBundle = getElement('peerPublicBundleIn').readOnly;
+  const visibleStep = appState.currentStep === 0 ? 0
+    : appState.currentStep > 3 || (appState.currentStep === 3 && hasPartnerBundle) ? 2 : 1;
+  const completed = [appState.completed.has(0), visibleStep === 2, appState.completed.has(5)];
+  [0, 1, 2].forEach((id) => {
+    const el = getElement(`step-${id}`);
+    const isActive = visibleStep === id;
+    const isCompleted = completed[id];
+    el.classList.remove('active', 'completed');
+    if (isActive) el.classList.add('active');
+    if (isCompleted) el.classList.add('completed');
+    el.setAttribute('data-expanded', isActive);
+    const toggle = el.querySelector('.step-header[aria-expanded]');
+    if (toggle) toggle.setAttribute('aria-expanded', String(isActive));
+  });
+  document.querySelectorAll('.step-controls[data-phase]').forEach((controls) => {
+    const phase = Number(controls.dataset.phase);
+    controls.disabled = phase > appState.currentStep ||
+      (controls.closest('#step-2') && visibleStep !== 2);
+  });
+  [2, 4, 5].forEach((phase) => {
+    getElement(`step${phase}-content`).hidden = phase > appState.currentStep;
+  });
+  getElement('publicBundleDraft').hidden = appState.locks.publicKeyLocked;
+  getElement('prepareBundleActions').hidden = appState.locks.publicKeyLocked;
+  getElement('ciphertextDraft').hidden = appState.locks.ciphertextLocked;
+  getElement('prepareCiphertextActions').hidden = appState.locks.ciphertextLocked;
+  getElement('sendCiphertextActions').hidden = appState.completed.has(4);
+  STEPS.forEach((step) => updateHintUI(step.id));
+  updatePeerBundleActionUI();
+  getElement('optionsFields').disabled = appState.completed.has(0);
+  if (appState.completed.has(0)) getElement('previewLive').hidden = true;
+}
+
+async function resetCiphertextStep() {
+  if (appState.currentStep < 3 || !getElement('peerPublicBundleIn').readOnly) return;
+  resetGeneration++;
+  peerBundleAttempt++;
+  peerCiphertextAttempt++;
+  resetStepContent(5);
+  resetStepContent(4);
+  clearCopyErrorsForPhase(3);
+  appState.completed.delete(3);
+  appState.locks.ciphertextLocked = false;
+  appState.ciphertextReady = false;
+  appState.secrets.pq = null;
+  appState.secrets.classical = null;
+  clearElementById('myCiphertextOut');
+  hideErrorBox('ciphertext-hint-box');
+  updateCiphertextStatusUI();
+  goToStep(3);
+  await regenerateCiphertext();
+}
+
+/**
+ * Reset from a specific step downwards (cascade reset)
+ * Resets in reverse order: N, N-1, ..., fromStep
+ * @param {number} fromStep - Step number to reset from
+ */
+function resetFromStep(fromStep) {
+  if (fromStep > appState.currentStep) {
+    console.warn(`Cannot reset future step ${fromStep}`);
+    return;
+  }
+  console.log(`resetFromStep(${fromStep})`);
+  resetGeneration++;
+  if (fromStep <= 3) peerBundleAttempt++;
+  if (fromStep <= 3) peerBundleGenerating = false;
+  peerCiphertextAttempt++;
+  // Reset in reverse order (from last to current)
+  for (let i = STEPS.length - 1; i >= fromStep; i--) {
+    resetStepContent(i);
+  }
+
+  const hints = { 0: '', 1: '', 2: '', 3: 'hintWaitKey', 4: '', 5: 'hintWaitCiphertext' };
+  goToStep(fromStep, hints[fromStep]);
+  
+  if (fromStep === 0) {
+    if (initialOptions.invalidLink) {
+      clearElementById('secretPreview');
+      getElement('previewLive').hidden = true;
+      showErrorBox('options-hint', localizedError('invalidOptionsLink'), ['alphabetSelect']);
+    } else {
+      updateFormatOptions();
+    }
+  }
+  if (fromStep === 1) {
+    initMyKeys();
+  }
+}
+
+function clearCopyErrorsForPhase(stepNum) {
+  document.querySelectorAll(`[data-copy-error-phase="${stepNum}"]`).forEach((notice) => hideErrorBox(notice.id));
+}
+
+/**
+ * Clear all state for a specific step
+ * @param {number} stepNum - Step number
+ */
+function resetStepContent(stepNum) {
+  console.log(`resetStepContent(${stepNum})`);
+  
+  appState.completed.delete(stepNum);
+  clearStepHint(stepNum);
+  clearCopyErrorsForPhase(stepNum);
+  
+  switch (stepNum) {
+    case 0:
+      hideErrorBox('options-hint');
+      hideErrorBox('options-copy-hint');
+      getElement('alphabetSelect').value = initialOptions.mapping;
+      getElement('maxLength').value = initialOptions.length;
+      break;
+
+    case 1:
+      appState.keys.pq = { pk: null, sk: null };
+      appState.keys.classical = { pk: null, sk: null };
+      appState.keys.nonce = null;
+      appState.keys.publicBundle = null;
+      appState.locks.publicKeyLocked = false;
+      
+      // Reset entropy for fresh key generation
+      if (entropyCollector) {
+        entropyCollector.reset();
+      }
+
+      clearElementById('myPublicKeyPQOut');
+      clearElementById('myPublicKeyXOut');
+      clearElementById('myNonceOut');
+      clearElementById('myPublicBundleOut');
+      clearElementById('userEntropyInput');
+      
+      hideErrorBox('step1-hint-box');
+      updateKeyStatusUI();
+      break;
+      
+    case 2:
+      clearElementById('myPublicBundleStep2Out');
+      hideErrorBox('step2-hint-box');
+      break;
+
+    case 3:
+      clearPeerBundleState();
+      validatedPeerBundleValue = null;
+      appState.locks.ciphertextLocked = false;
+      
+      const peerBundleInput = getElement('peerPublicBundleIn');
+      if (peerBundleInput) {
+        peerBundleInput.readOnly = false;
+        peerBundleInput.value = '';
+        peerBundleInput.removeAttribute('aria-invalid');
+      }
+      hideErrorBox('step3-hint-box');
+      hideErrorBox('ciphertext-hint-box');
+      
+      updateCiphertextStatusUI();
+      break;
+      
+    case 4:
+      clearElementById('myCiphertextStep4Out');
+      hideErrorBox('step4-hint-box');
+      break;
+
+    case 5:
+      appState.secrets.pqFromPeer = null;
+      appState.secrets.final = null;
+      appState.secrets.rawPassword = null;
+      appState.secrets.sasDigest = null;
+      
+      const peerCiphertextInput = getElement('peerCiphertextIn');
+      peerCiphertextInput.value = '';
+      peerCiphertextInput.readOnly = false;
+      peerCiphertextInput.removeAttribute('aria-invalid');
+      clearElementById('finalPasswordOut');
+      clearSASFingerprint();
+      hideErrorBox('step5-hint-box');
+      
+      break;
+  }
+}
+
+// ============================================================================
+// 3. STEP 1: KEY GENERATION
+// ============================================================================
+
+function startExchange() {
+  if (!updateFormatOptions()) return;
+  if (appState.currentStep === 0) {
+    appState.completed.add(0);
+    goToStep(1);
+    initMyKeys();
+  } else {
+    resetFromStep(1);
+  }
+}
+
+function decodePublicBundleInput(input) {
+  let bytes;
+  try {
+    bytes = CryptoAPI.decodeBase64(input.replace(/\s+/g, ''));
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'InvalidCharacterError') {
+      throw localizedError('invalidBundleFormat');
+    }
+    throw err;
+  }
+
+  if (bytes.length !== 1568 + 32 + 32) {
+    throw localizedError('invalidBundleFormat');
+  }
+  return {
+    pqPublicKey: bytes.slice(0, 1568),
+    classicalPublicKey: bytes.slice(1568, 1600),
+    nonce: bytes.slice(1600),
+  };
+}
+
+/**
+ * Initialize local keys (PQ + Classical + Nonce)
+ * @param {boolean} regenerate - Whether this is a live regeneration
+ */
+async function initMyKeys(regenerate = false) {
+  if (appState.locks.publicKeyLocked && regenerate) {
+    return; // Don't regenerate if locked
+  }
+  
+  try {
+    // Generate both PQ and classical keys
+    const pqKeypair = CryptoAPI.PostQuantumKEM.keygen(entropyPool);
+    const classicalKeypair = CryptoAPI.ClassicalECDH.keygen(entropyPool);
+    const nonce = CryptoAPI.generateSeed("my-nonce", 32, entropyPool);
+    
+    // Store in state
+    appState.keys.pq = {
+      pk: pqKeypair.publicKey,
+      sk: pqKeypair.secretKey
+    };
+    appState.keys.classical = {
+      pk: classicalKeypair.publicKey,
+      sk: classicalKeypair.secretKey
+    };
+    appState.keys.nonce = nonce;
+    
+    // Create public bundle (all things peer needs)
+    appState.keys.publicBundle = CryptoAPI.concatBytes(
+      pqKeypair.publicKey,
+      classicalKeypair.publicKey,
+      nonce
+    );
+    
+    // Display in UI
+    displayElement('myPublicKeyPQOut', CryptoAPI.encodeBase64(pqKeypair.publicKey));
+    displayElement('myPublicKeyXOut', CryptoAPI.encodeBase64(classicalKeypair.publicKey));
+    displayElement('myNonceOut', CryptoAPI.encodeBase64(nonce));
+    const publicBundle = CryptoAPI.encodeBase64(appState.keys.publicBundle);
+    displayElement('myPublicBundleOut', publicBundle);
+    
+    hideErrorBox('step1-hint-box');
+    updateKeyStatusUI();
+    updatePeerBundleActionUI();
+    updateHintUI(1);
+    console.log("✓ Keys generated successfully");
+  } catch (err) {
+    console.error("Error generating keys:", err);
+    showErrorBox('step1-hint-box', err);
+    updateKeyStatusUI();
+    updatePeerBundleActionUI();
+  }
+}
+
+/**
+ * Lock the public bundle and advance.
+ */
+function lockPublicKey() {
+  if (appState.currentStep !== 1 && !appState.completed.has(1)) return;
+  if (!appState.keys.publicBundle || !getValue('myPublicBundleOut')) {
+    showErrorBox('step1-hint-box', localizedError('keyNotReady'));
+    return;
+  }
+  appState.locks.publicKeyLocked = true;
+  updateKeyStatusUI();
+  if (appState.completed.has(1)) {
+    if (appState.currentStep === 2) {
+      updateStepUI();
+      focusFirstStepInput(2);
+    }
+    return;
+  }
+  appState.completed.add(1);
+  goToStep(2, 'hintSendBundle');
+}
+
+/**
+ * Update UI status indicator for key lock
+ */
+function updateKeyStatusUI() {
+  const statusEl = getElement('keyStatus');
+  if (!statusEl) return;
+  document.querySelectorAll('#step-1 [data-copy-when-fixed]').forEach((button) => {
+    button.hidden = !appState.locks.publicKeyLocked;
+  });
+  
+  if (localizedErrors.has('step1-hint-box')) {
+    statusEl.textContent = t('keyFailed');
+    statusEl.classList.remove('locked');
+  } else if (appState.locks.publicKeyLocked) {
+    statusEl.textContent = t('keyLocked');
+    statusEl.classList.add('locked');
+  } else {
+    statusEl.textContent = t('keyGenerating');
+    statusEl.classList.remove('locked');
+  }
+}
+
+// ============================================================================
+// 4. STEP 3: CIPHERTEXT GENERATION
+// ============================================================================
+
+function clearGeneratedCiphertextState() {
+  appState.secrets.pq = null;
+  appState.secrets.classical = null;
+  appState.ciphertextReady = false;
+  clearElementById('myCiphertextOut');
+}
+
+function clearPeerBundleState() {
+  clearGeneratedCiphertextState();
+  appState.peer.bundle = null;
+  appState.peer.pqPk = null;
+  appState.peer.classicalPk = null;
+  appState.peer.nonce = null;
+}
+
+function validatePeerBundle() {
+  const field = getElement('peerPublicBundleIn');
+  let bundle;
+  try {
+    if (!field.value.trim()) throw localizedError('peerKeyRequired');
+    bundle = decodePublicBundleInput(field.value);
+  } catch (err) {
+    if (err?.translationKey !== 'peerKeyRequired' && err?.translationKey !== 'invalidBundleFormat') {
+      throw err;
+    }
+    field.setAttribute('aria-invalid', 'true');
+    showErrorBox('step3-hint-box', err, ['peerPublicBundleIn']);
+    return null;
+  }
+
+  if (field.getAttribute('aria-invalid') === 'true') {
+    field.removeAttribute('aria-invalid');
+    hideErrorBox('step3-hint-box');
+    updateHintUI(3);
+  }
+  return bundle;
+}
+
+/**
+ * Validate the format while the partner bundle is edited.
+ */
+function processPeerBundle() {
+  const field = getElement('peerPublicBundleIn');
+  if (appState.currentStep < 1 || appState.currentStep > 3 || field.readOnly) return;
+  peerBundleAttempt++;
+  peerBundleGenerating = false;
+  validatedPeerBundleValue = null;
+  clearPeerBundleState();
+  clearStepHint(3);
+  const bundle = validatePeerBundle();
+  if (bundle) {
+    const { pqPublicKey, classicalPublicKey, nonce } = bundle;
+    appState.peer.bundle = CryptoAPI.concatBytes(pqPublicKey, classicalPublicKey, nonce);
+    appState.peer.pqPk = pqPublicKey;
+    appState.peer.classicalPk = classicalPublicKey;
+    appState.peer.nonce = nonce;
+    validatedPeerBundleValue = field.value;
+    hideErrorBox('step3-hint-box');
+    showStepHint(3, 'peerBundleFormatValid', 2000);
+  }
+  updateCiphertextStatusUI();
+  updatePeerBundleActionUI();
+}
+
+function updatePeerBundleActionUI() {
+  const field = getElement('peerPublicBundleIn');
+  getElement('generateSecretButton').disabled = !appState.keys.publicBundle ||
+    !appState.peer.bundle || validatedPeerBundleValue !== field.value ||
+    field.readOnly || peerBundleGenerating;
+}
+
+async function generateSecret() {
+  const field = getElement('peerPublicBundleIn');
+  if (appState.currentStep < 1 || appState.currentStep > 3 || field.readOnly || peerBundleGenerating) return;
+  if (field.value !== validatedPeerBundleValue) processPeerBundle();
+  if (!appState.peer.bundle || !appState.keys.publicBundle) {
+    updatePeerBundleActionUI();
+    return;
+  }
+  if (!appState.locks.publicKeyLocked) lockPublicKey();
+  if (!appState.locks.publicKeyLocked) return;
+  const attempt = ++peerBundleAttempt;
+  peerBundleGenerating = true;
+  clearStepHint(3);
+  hideErrorBox('step3-hint-box');
+  updatePeerBundleActionUI();
+  try {
+    const generated = await regenerateCiphertext();
+    if (attempt !== peerBundleAttempt) return;
+    if (!generated) {
+      hideErrorBox('ciphertext-hint-box');
+      showErrorBox('step3-hint-box', localizedError('ciphertextGenerationError'));
+      updateCiphertextStatusUI();
+      return;
+    }
+
+    field.readOnly = true;
+    appState.completed.add(2);
+    clearStepHint(3);
+    updateCiphertextStatusUI();
+    goToStep(3);
+  } catch (err) {
+    if (attempt !== peerBundleAttempt) return;
+    console.error("Error processing peer bundle:", err);
+    clearGeneratedCiphertextState();
+    appState.locks.ciphertextLocked = false;
+    showErrorBox('step3-hint-box', err);
+    updateCiphertextStatusUI();
+  } finally {
+    if (attempt === peerBundleAttempt) {
+      peerBundleGenerating = false;
+      updatePeerBundleActionUI();
+    }
+  }
+}
+
+/**
+ * Regenerate ciphertext (called on peer bundle input or entropy change)
+ */
+async function regenerateCiphertext() {
+  if (!appState.peer.pqPk) return;
+  
+  try {
+    // Create ciphertext using peer's public key
+    const encResult = CryptoAPI.PostQuantumKEM.encapsulate(
+      appState.peer.pqPk,
+      entropyPool
+    );
+    
+    // Compute X25519 shared secret with peer
+    const xSecretResult = CryptoAPI.ClassicalECDH.computeSharedSecret(
+      appState.keys.classical.sk,
+      appState.peer.classicalPk
+    );
+    
+    // Store ciphertext and prepare for peer
+    const myCtToPeer = encResult.ciphertext;
+    const encodedCiphertext = CryptoAPI.encodeBase64(myCtToPeer);
+    appState.secrets.pq = encResult.sharedSecret;
+    appState.secrets.classical = xSecretResult.sharedSecret;
+    displayElement('myCiphertextOut', encodedCiphertext);
+    appState.ciphertextReady = true;
+    
+    console.log("✓ Ciphertext generated");
+    updateCiphertextStatusUI();
+    return true;
+  } catch (err) {
+    console.error("Error generating ciphertext:", err);
+    appState.ciphertextReady = false;
+    showErrorBox('ciphertext-hint-box', localizedError('ciphertextGenerationError'));
+    updateCiphertextStatusUI();
+    return false;
+  }
+}
+
+/**
+ * Lock ciphertext and advance.
+ */
+function lockCiphertext() {
+  if (appState.currentStep !== 3 && !appState.completed.has(3)) return;
+  if (!appState.ciphertextReady) {
+    showErrorBox('ciphertext-hint-box', localizedError('ciphertextNotReady'));
+    return;
+  }
+  if (appState.completed.has(3)) {
+    if (appState.currentStep === 4) {
+      updateStepUI();
+      focusFirstStepInput(4);
+    }
+    return;
+  }
+  appState.locks.ciphertextLocked = true;
+  appState.completed.add(3);
+  updateCiphertextStatusUI();
+  updateStepUI();
+  
+  goToStep(4, 'hintSendCiphertext');
+}
+
+function confirmCiphertextSent() {
+  if (appState.currentStep !== 4 && !appState.completed.has(4)) return;
+  if (appState.completed.has(4)) {
+    if (appState.currentStep === 5) {
+      updateStepUI();
+      focusFirstStepInput(5);
+    }
+    return;
+  }
+  appState.completed.add(4);
+  clearStepHint(4);
+  goToStep(5, 'hintWaitCiphertext');
+}
+
+/**
+ * Update ciphertext status UI
+ */
+function updateCiphertextStatusUI() {
+  const statusEl = getElement('ciphertextStatus');
+  if (!statusEl) return;
+  const copyButton = getElement('copyCiphertextButton');
+  copyButton.hidden = !appState.locks.ciphertextLocked;
+  copyButton.disabled = !appState.ciphertextReady;
+  getElement('lockCiphertextButton').disabled = !appState.ciphertextReady;
+  
+  if (appState.locks.ciphertextLocked) {
+    statusEl.textContent = t('locked');
+    statusEl.classList.add('locked');
+  } else if (!appState.ciphertextReady && getElement('ciphertext-hint-box').classList.contains('error')) {
+    statusEl.textContent = t('ciphertextFailed');
+    statusEl.classList.remove('locked');
+  } else {
+    statusEl.textContent = t('generating');
+    statusEl.classList.remove('locked');
+  }
+}
+
+// ============================================================================
+// 5. STEP 5: SHARED SECRET COMPUTATION
+// ============================================================================
+
+/**
+ * Compute final shared secret from peer's ciphertext
+ */
+async function computeSharedSecret() {
+  const field = getElement('peerCiphertextIn');
+  if (appState.currentStep !== 5 || field.readOnly) return;
+  const attempt = ++peerCiphertextAttempt;
+  try {
+    const ctB64 = field.value;
+    if (!ctB64.trim()) throw localizedError('peerCiphertextRequired');
+    
+    // Decode and validate ciphertext
+    let peerCtToMe;
+    try {
+      peerCtToMe = CryptoAPI.decodeBase64(ctB64.replace(/\s+/g, ''));
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'InvalidCharacterError') {
+        throw localizedError('invalidCiphertextFormat');
+      }
+      throw err;
+    }
+    if (peerCtToMe.length !== 1568) {
+      throw localizedError('invalidCiphertextLength', { actual: peerCtToMe.length, expected: 1568 });
+    }
+
+    field.removeAttribute('aria-invalid');
+    hideErrorBox('step5-hint-box');
+    clearStepHint(5);
+    
+    // Decapsulate to recover peer's shared secret
+    const decResult = CryptoAPI.PostQuantumKEM.decapsulate(
+      peerCtToMe,
+      appState.keys.pq.sk
+    );
+    const pqFromPeer = decResult.sharedSecret;
+    
+    const myCiphertext = CryptoAPI.decodeBase64(getValue('myCiphertextOut'));
+    const bundleOrder = comparePublicBytes(appState.keys.publicBundle, appState.peer.bundle);
+    // Ciphertexts break ties for self-exchanges or identical bundles.
+    const localFirst = bundleOrder === 0
+      ? comparePublicBytes(peerCtToMe, myCiphertext) <= 0
+      : bundleOrder < 0;
+    const ssPqA = localFirst ? pqFromPeer : appState.secrets.pq;
+    const ssPqB = localFirst ? appState.secrets.pq : pqFromPeer;
+    
+    // Derive final hybrid secret
+    const finalSecret = await CryptoAPI.deriveHybridSecret({
+      pqSharedSecretA: ssPqA,
+      pqSharedSecretB: ssPqB,
+      classicalSharedSecret: appState.secrets.classical,
+      nonceA: localFirst ? appState.keys.nonce : appState.peer.nonce,
+      nonceB: localFirst ? appState.peer.nonce : appState.keys.nonce,
+      publicBundleA: localFirst ? appState.keys.publicBundle : appState.peer.bundle,
+      publicBundleB: localFirst ? appState.peer.bundle : appState.keys.publicBundle,
+      ciphertextA: localFirst ? peerCtToMe : myCiphertext,
+      ciphertextB: localFirst ? myCiphertext : peerCtToMe
+    });
+    
+    if (attempt !== peerCiphertextAttempt || appState.currentStep !== 5) return;
+    const sasDigest = await deriveSASDigest(finalSecret);
+    if (attempt !== peerCiphertextAttempt || appState.currentStep !== 5) return;
+    field.readOnly = true;
+    appState.secrets.pqFromPeer = pqFromPeer;
+    appState.secrets.final = finalSecret;
+    appState.secrets.rawPassword = finalSecret;
+    appState.secrets.sasDigest = sasDigest;
+    
+    // Mark step complete and display the result
+    appState.completed.add(5);
+    updateFormatOptions();
+    updateStepUI();
+    
+    console.log("✓ Shared secret computed successfully");
+  } catch (err) {
+    if (attempt !== peerCiphertextAttempt) return;
+    const invalidInput = ['peerCiphertextRequired', 'invalidCiphertextFormat', 'invalidCiphertextLength'].includes(err?.translationKey);
+    if (invalidInput) {
+      field.setAttribute('aria-invalid', 'true');
+    }
+    console.error("Error computing secret:", err);
+    showErrorBox('step5-hint-box', err, invalidInput ? ['peerCiphertextIn'] : []);
+  }
+}
+
+/**
+ * Display password in step 5
+ */
+function displayPasswordOutput({ mapping, length }) {
+  if (!appState.secrets.rawPassword) return;
+
+  const encoded = formatSharedSecret(appState.secrets.rawPassword, mapping, length);
+  
+  displayElement('finalPasswordOut', encoded);
+  updateSASFingerprint();
+}
+
+// ============================================================================
+// 6. STEP 5: DISPLAY & ENCODING
+// ============================================================================
+
+async function deriveSASDigest(secret) {
+  const label = new TextEncoder().encode('PQ-KEM-SAS-v1');
+  const digest = await crypto.subtle.digest('SHA-256', CryptoAPI.concatBytes(label, secret));
+  return new Uint8Array(digest);
+}
+
+/**
+ * Display the SAS fingerprint independently of the shared-secret mapping
+ */
+function updateSASFingerprint() {
+  if (!appState.secrets.sasDigest) return;
+  
+  const sas = CryptoAPI.encodeToAlphabet(appState.secrets.sasDigest, 'abcdefghijklmnopqrstuvwxyz', 8);
+  getElement('sasFingerprint').textContent = `${sas.slice(0, 4)}-${sas.slice(4)}`;
+  setNoticeVisible('sasSection', true);
+}
+
+function clearSASFingerprint() {
+  getElement('sasFingerprint').textContent = '____-____';
+  setNoticeVisible('sasSection', false);
+}
+
+// ============================================================================
+// 7. ENTROPY COLLECTION (Centralized)
+// ============================================================================
+
+/**
+ * Centralized Entropy Collector
+ * Captures all entropy sources: mouse, touch, keyboard timing, random events
+ */
+class EntropyCollector {
+  constructor(entropyPool) {
+    this.pool = entropyPool;
+    this.listeners = null;
+    this.timeoutHandle = null;
+  }
+
+  start() {
+    if (this.listeners) return;
+    this.listeners = new AbortController();
+    const options = { passive: true, signal: this.listeners.signal };
+
+    if (window.PointerEvent) {
+      window.addEventListener('pointermove', (e) => this.recordPointer(e), options);
+      window.addEventListener('pointerdown', (e) => this.recordPointer(e), options);
+    } else {
+      window.addEventListener('mousemove', (e) => this.recordPointer(e), options);
+      window.addEventListener('mousedown', (e) => this.recordPointer(e), options);
+      const recordTouches = (e) => {
+        for (const touch of e.changedTouches) {
+          this.recordPointer(touch, e.target);
+        }
+      };
+      window.addEventListener('touchmove', recordTouches, options);
+      window.addEventListener('touchstart', recordTouches, options);
+    }
+
+    window.addEventListener('keydown', () => {
+      this.pool.absorb(new Uint8Array(0));
+    }, options);
+    getElement('userEntropyInput').addEventListener('input', () => {
+      this.recordText(getValue('userEntropyInput'));
+    }, options);
+
+    this.startPeriodicSampling();
+    console.log("✓ Entropy collection started");
+  }
+
+  stop() {
+    if (!this.listeners) return;
+    this.listeners.abort();
+    this.listeners = null;
+    clearTimeout(this.timeoutHandle);
+    this.timeoutHandle = null;
+    console.log("✓ Entropy collection stopped");
+  }
+
+  recordPointer(e, target = e.target) {
+    if (target === getElement('entropyPad')) {
+      target.dataset.collected = 'true';
+    }
+    this.pool.absorbPointer(e.clientX, e.clientY, e.pressure ?? e.force ?? 0);
+  }
+
+  recordText(text) {
+    this.pool.absorbText(text);
+  }
+
+  startPeriodicSampling() {
+    const sample = () => {
+      if (!this.listeners) return;
+      const bytes = new Uint8Array(32);
+      crypto.getRandomValues(bytes);
+      this.pool.absorb(bytes);
+      this.timeoutHandle = setTimeout(sample, 500);
+    };
+
+    this.timeoutHandle = setTimeout(sample, 500);
+  }
+
+  reset() {
+    this.pool.reset();
+  }
+}
+
+// Global entropy collector instance
+let entropyCollector = null;
+
+/**
+ * Update entropy counter UI
+ */
+function updateEntropyUI() {
+  const countEl = getElement('entropyCount');
+  if (countEl) {
+    const count = entropyPool.getEventCount();
+    countEl.textContent = t('entropyCount', { count });
+    const pad = getElement('entropyPad');
+    if (pad.dataset.collected) {
+      pad.textContent = t('entropyCollected', { count });
+    }
+  }
+}
+
+/**
+ * Setup entropy collection (centralized)
+ */
+function throttleEntropyUpdates(callback, intervalMs) {
+  let pending = null;
+  let lastRun = -Infinity;
+  return () => {
+    if (pending !== null) return;
+    const delay = Math.max(0, lastRun + intervalMs - performance.now());
+    pending = setTimeout(() => {
+      pending = null;
+      lastRun = performance.now();
+      callback();
+    }, delay);
+  };
+}
+
+function setupEntropyListeners() {
+  entropyPool.addEventListener('change', updateEntropyUI);
+  entropyPool.addEventListener('change', throttleEntropyUpdates(() => {
+    if (getElement('step-0').getAttribute('data-expanded') === 'true') {
+      refreshOptionsPreview();
+    }
+  }, 200));
+  entropyPool.addEventListener('change', throttleEntropyUpdates(() => {
+    if (appState.currentStep === 1 && !appState.locks.publicKeyLocked) initMyKeys(true);
+  }, 200));
+  entropyPool.addEventListener('change', throttleEntropyUpdates(() => {
+    if (appState.currentStep === 3 && !appState.locks.ciphertextLocked &&
+        getElement('peerPublicBundleIn').readOnly && appState.peer.pqPk && appState.ciphertextReady) {
+      regenerateCiphertext();
+    }
+  }, 200));
+  entropyCollector = new EntropyCollector(entropyPool);
+  entropyCollector.start();
+}
+
+// ============================================================================
+// 8. ALPHABETS & ENCODING
+// ============================================================================
+
+const ALPHABETS = {
+  ascii94: Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i)).join(''),
+  base85: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~",
+  base64url: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_",
+  base62: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+  base58: "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz",
+  hex: "0123456789abcdef"
+};
+
+function invalidFormatFields(mapping, lengthText) {
+  const length = Number(lengthText);
+  const fields = [];
+  if (!Object.hasOwn(ALPHABETS, mapping)) fields.push('alphabetSelect');
+  if (!/^\d+$/.test(lengthText) || !Number.isSafeInteger(length) || length < 0) fields.push('maxLength');
+  return fields;
+}
+
+function validateFormatOptions(mapping, lengthText) {
+  if (invalidFormatFields(mapping, lengthText).length) {
+    throw localizedError('invalidFormatOptions');
+  }
+  return { mapping, length: Number(lengthText) };
+}
+
+function getFormatOptions() {
+  return validateFormatOptions(getElement('alphabetSelect').value, getElement('maxLength').value);
+}
+
+function refreshOptionsPreview() {
+  if (appState.completed.has(0)) return;
+  let options;
+  try {
+    options = getFormatOptions();
+  } catch (error) {
+    if (error.translationKey !== 'invalidFormatOptions') throw error;
+    clearElementById('secretPreview');
+    getElement('previewLive').hidden = true;
+    if (!localizedErrors.has('options-hint')) {
+      showErrorBox('options-hint', error, invalidFormatFields(getElement('alphabetSelect').value, getElement('maxLength').value));
+    }
+    return;
+  }
+  let bytes;
+  try {
+    bytes = crypto.getRandomValues(new Uint8Array(CryptoAPI.SHARED_SECRET_BYTES));
+  } catch (error) {
+    console.error('Error generating preview:', error);
+    clearElementById('secretPreview');
+    getElement('previewLive').hidden = true;
+    showErrorBox('options-hint', localizedError('previewFailed'));
+    return;
+  }
+  displayElement('secretPreview', formatSharedSecret(bytes, options.mapping, options.length));
+  getElement('previewLive').hidden = false;
+  if (localizedErrors.get('options-hint')?.translationKey === 'previewFailed') {
+    hideErrorBox('options-hint');
+  }
+}
+
+function updateFormatOptions() {
+  let options;
+  try {
+    options = getFormatOptions();
+  } catch (error) {
+    if (error.translationKey !== 'invalidFormatOptions') throw error;
+    showErrorBox('options-hint', error, invalidFormatFields(getElement('alphabetSelect').value, getElement('maxLength').value));
+    if (!appState.completed.has(0)) {
+      clearElementById('secretPreview');
+      getElement('previewLive').hidden = true;
+    }
+    clearElementById('finalPasswordOut');
+    clearSASFingerprint();
+    return false;
+  }
+  hideErrorBox('options-hint');
+  if (getElement('step-0').getAttribute('data-expanded') === 'true') refreshOptionsPreview();
+  displayPasswordOutput(options);
+  return true;
+}
+
+function applyOptionsFromUrl() {
+  const params = new URLSearchParams(location.search);
+  if (!params.has('mapping') && !params.has('length')) return;
+  try {
+    if (params.getAll('mapping').length > 1 || params.getAll('length').length > 1) {
+      throw localizedError('invalidFormatOptions');
+    }
+    const options = validateFormatOptions(
+      params.has('mapping') ? params.get('mapping') : getElement('alphabetSelect').value,
+      params.has('length') ? params.get('length') : getElement('maxLength').value
+    );
+    getElement('alphabetSelect').value = options.mapping;
+    getElement('maxLength').value = String(options.length);
+  } catch (error) {
+    if (error.translationKey !== 'invalidFormatOptions') throw error;
+    getElement('alphabetSelect').value = '';
+    showErrorBox('options-hint', localizedError('invalidOptionsLink'), ['alphabetSelect']);
+  }
+}
+
+async function copyOptionsLink(btn) {
+  if (!updateFormatOptions()) return;
+  const options = getFormatOptions();
+  const url = new URL(location.href);
+  url.username = '';
+  url.password = '';
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('mapping', options.mapping);
+  url.searchParams.set('length', String(options.length));
+  try {
+    await navigator.clipboard.writeText(url.href);
+  } catch (error) {
+    console.error('Error copying options link:', error);
+    showErrorBox('options-copy-hint', localizedError('clipboardFailed'));
+    return;
+  }
+  const currentLength = getElement('maxLength').value;
+  if (getElement('alphabetSelect').value !== options.mapping ||
+      !/^\d+$/.test(currentLength) || Number(currentLength) !== options.length) {
+    showErrorBox('options-copy-hint', localizedError('optionsChanged'));
+    return;
+  }
+  hideErrorBox('options-copy-hint');
+  showCopyFeedback(btn);
+}
+
+function formatSharedSecret(bytes, format, maxLength = 0) {
+  if (!Object.hasOwn(ALPHABETS, format)) {
+    throw new Error(`Unsupported character mapping: ${format}`);
+  }
+
+  let encoded;
+  if (format === 'hex') {
+    encoded = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  } else if (format === 'base64url') {
+    encoded = CryptoAPI.encodeBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  } else {
+    const alphabet = ALPHABETS[format];
+    const base = BigInt(alphabet.length);
+    let value = 0n;
+    for (const byte of bytes) value = (value << 8n) | BigInt(byte);
+    encoded = '';
+    while (value > 0n) {
+      encoded = alphabet[Number(value % base)] + encoded;
+      value /= base;
+    }
+    for (const byte of bytes) {
+      if (byte !== 0) break;
+      encoded = alphabet[0] + encoded;
+    }
+  }
+
+  if (maxLength > 0 && maxLength < encoded.length) {
+    // The leading digits of a base-X number can have a smaller range.
+    return format === 'hex' || format === 'base64url'
+      ? encoded.slice(0, maxLength)
+      : encoded.slice(-maxLength);
+  }
+  return encoded;
+}
+
+// ============================================================================
+// 9. UTILITY HELPERS
+// ============================================================================
+
+function comparePublicBytes(a, b) {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return a.length - b.length;
+}
+
+function getElement(id) {
+  return document.getElementById(id);
+}
+
+function getValue(id) {
+  const el = getElement(id);
+  return el ? (el.value || el.textContent || '') : '';
+}
+
+function updateOutputCount(id) {
+  const counter = document.querySelector(`[data-character-count-for="${id}"]`);
+  const el = getElement(id);
+  if (counter && el) {
+    const count = el.value.length;
+    counter.textContent = t(count === 1 ? 'characterCountOne' : 'characterCount', { count });
+  }
+}
+
+function updateOutputCounts() {
+  document.querySelectorAll('[data-character-count-for]').forEach((counter) => {
+    updateOutputCount(counter.dataset.characterCountFor);
+  });
+}
+
+function displayElement(id, value) {
+  const el = getElement(id);
+  if (el) {
+    el.value = value;
+    updateOutputCount(id);
+  }
+}
+
+function clearElementById(id) {
+  const el = getElement(id);
+  if (el) {
+    el.value = '';
+    updateOutputCount(id);
+  }
+}
+
+async function copyText(elementId, btn) {
+  const el = getElement(elementId);
+  if (!el) return;
+  const step = btn.closest('[data-phase]');
+  const stepId = Number(step.dataset.phase);
+  const hintId = `copy-error-${elementId}`;
+  if (!getElement(hintId)) {
+    const notice = document.createElement('div');
+    notice.id = hintId;
+    notice.dataset.notice = 'error';
+    notice.dataset.copyErrorPhase = String(stepId);
+    notice.hidden = true;
+    step.closest('.step-item').querySelector('[data-notice-group="error"] .notice-items').append(notice);
+  }
+  if (!el.value) {
+    showErrorBox(hintId, localizedError('copyEmpty'));
+    return;
+  }
+  const generation = resetGeneration;
+  try {
+    await navigator.clipboard.writeText(el.value);
+  } catch (err) {
+    if (generation !== resetGeneration) return;
+    console.error('Error copying content:', err);
+    showErrorBox(hintId, localizedError('clipboardFailed'));
+    return;
+  }
+  if (generation !== resetGeneration) return;
+  if (['clipboardFailed', 'copyEmpty'].includes(localizedErrors.get(hintId)?.translationKey)) {
+    hideErrorBox(hintId);
+  }
+  showCopyFeedback(btn);
+}
+
+function showCopyFeedback(btn) {
+  if (!btn) return;
+  clearTimeout(copyFeedbackTimers.get(btn));
+  btn.dataset.copyFeedback = 'true';
+  const timer = setTimeout(() => {
+    delete btn.dataset.copyFeedback;
+    copyFeedbackTimers.delete(btn);
+  }, 1200);
+  copyFeedbackTimers.set(btn, timer);
+}
+
+function localizedError(key, params = {}) {
+  const error = new Error(t(key, params));
+  error.translationKey = key;
+  error.translationParams = params;
+  return error;
+}
+
+function renderErrorBox(id) {
+  const error = localizedErrors.get(id);
+  const message = error.translationKey
+    ? t(error.translationKey, error.translationParams)
+    : error.message;
+  const el = getElement(id);
+  if (el.textContent !== message) el.textContent = message;
+}
+
+function showErrorBox(id, error, fieldIds = []) {
+  const el = getElement(id);
+  if (!el) throw new Error(`Unknown error notice: ${id}`);
+  
+  localizedErrors.set(id, error);
+  renderErrorBox(id);
+  el.classList.add('error');
+  setNoticeVisible(id, true, fieldIds);
+}
+
+function hideErrorBox(id) {
+  const el = getElement(id);
+  if (!el) throw new Error(`Unknown error notice: ${id}`);
+  localizedErrors.delete(id);
+  el.classList.remove('error');
+  setNoticeVisible(id, false);
+}
+
+// ============================================================================
+// 10. INITIALIZATION
+// ============================================================================
+
+document.addEventListener('DOMContentLoaded', () => {
+  console.log("🚀 PQ-KEM Key Exchange initialized");
+  initializeControls(
+    { processPeerBundle, computeSharedSecret },
+    { language: setLanguage, format: updateFormatOptions },
+    copyText,
+    resetFromStep,
+    { ciphertext: resetCiphertextStep }
+  );
+  initializeNotices();
+  document.body.style.setProperty('--secret-hex-characters', String(CryptoAPI.SHARED_SECRET_BYTES * 2));
+  document.querySelectorAll('#step-1 textarea, #step-2 textarea')
+    .forEach((el) => { el.value = ''; });
+  updateOutputCounts();
+  
+  // Setup entropy collection
+  setupEntropyListeners();
+  
+  // Initial UI update
+  updateStepUI();
+  setLanguage(getElement('languageSelect').value);
+  setNoticeVisible('localLinkNotice', location.protocol === 'file:');
+  applyOptionsFromUrl();
+  initialOptions = {
+    mapping: getElement('alphabetSelect').value,
+    length: getElement('maxLength').value,
+    invalidLink: localizedErrors.get('options-hint')?.translationKey === 'invalidOptionsLink',
+  };
+  if (!localizedErrors.has('options-hint')) refreshOptionsPreview();
+  
+  console.log("✓ Ready for key exchange");
+});

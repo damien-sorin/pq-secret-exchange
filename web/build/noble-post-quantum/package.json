@@ -1,0 +1,13 @@
+{
+  "name": "noble-post-quantum-browser-build",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "0.8.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

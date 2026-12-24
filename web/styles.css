@@ -277,9 +277,9 @@
       background: #ffebee;
       border-color: #d32f2f;
     }
-    .notice.info :is(.notice-heading, strong) { color: var(--success); }
-    .notice.warning :is(.notice-heading, strong) { color: #9c7000; }
-    .notice.error :is(.notice-heading, strong) { color: #d32f2f; }
+    .notice.info .notice-heading { color: var(--success); }
+    .notice.warning .notice-heading { color: #9c7000; }
+    .notice.error .notice-heading { color: #d32f2f; }
     .step-toggle {
       cursor: pointer;
       width: 24px;
@@ -432,7 +432,6 @@
       display: block;
     }
     .status-message strong {
-      color: var(--success);
       font-weight: 600;
     }
     @keyframes slideIn {

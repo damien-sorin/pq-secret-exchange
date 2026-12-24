@@ -342,6 +342,14 @@
           assert(invalidFieldRejected, 'An unknown notice field was silently accepted');
           app.showErrorBox('step3-hint-box', app.localizedError('invalidBundleFormat'), [noticeField.id]);
           app.showErrorBox('step1-hint-box', app.localizedError('keyNotReady'));
+          for (const item of [warningA, infoB, app.document.getElementById('step1-hint-box')]) {
+            const strong = app.document.createElement('strong');
+            strong.textContent = 'Test';
+            item.append(strong);
+            assert(app.getComputedStyle(strong).color === app.getComputedStyle(item).color,
+              'Emphasis in a notice has an extra color');
+            strong.remove();
+          }
           assert(noticeGroup('error').querySelector('.notice-heading').textContent === 'Fehler' &&
             !noticeGroup('warning').hidden && !noticeGroup('info').hidden &&
             noticeField.dataset.noticeLevel === 'error' &&

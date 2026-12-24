@@ -186,6 +186,7 @@
         }
         const optionsHint = app.document.getElementById('options-hint');
         const optionsCopyHint = app.document.getElementById('options-copy-hint');
+        const localLinkNotice = app.document.getElementById('localLinkNotice');
         const startButton = app.document.getElementById('startExchangeButton');
         const resetOptionsButton = app.document.getElementById('resetOptionsButton');
         const preview = app.document.getElementById('secretPreview');
@@ -195,8 +196,8 @@
           app.Node.DOCUMENT_POSITION_FOLLOWING, 'Options do not precede the steps');
         assert(optionsPanel.contains(mappingSelect) && optionsPanel.contains(optionsLength) &&
           !mappingSelect.disabled && !optionsLength.disabled && !optionsButton.disabled &&
-          !app.document.getElementById('localLinkNotice').hidden &&
-          app.document.getElementById('localLinkNotice').closest('.notice.warning') &&
+          localLinkNotice.hidden === (app.location.protocol !== 'file:') &&
+          localLinkNotice.closest('.notice.warning') &&
           optionsPanel.querySelector('.step-number').textContent === '1' &&
           startButton.textContent === 'Austausch Starten' &&
           app.getComputedStyle(optionsButton.parentElement).justifyContent === 'flex-start' &&
@@ -276,7 +277,7 @@
         assert(stepAccentIs(0, 0) && !app.document.getElementById('myPublicBundleOut').value &&
           !app.document.getElementById('step-1').classList.contains('active') &&
           !preview.value && previewLive.hidden && !optionsHint.hidden &&
-          !app.document.getElementById('localLinkNotice').hidden &&
+          localLinkNotice.hidden === (app.location.protocol !== 'file:') &&
           optionsLength.dataset.noticeLevel === 'error' &&
           optionsLength.getAttribute('aria-describedby').includes('options-hint'),
           'Invalid options started the exchange or generated keys');
@@ -616,26 +617,33 @@
           try {
             await optionsLoaded;
             const linkedApp = optionsFrame.contentWindow;
-            assert(linkedApp.document.getElementById('alphabetSelect').value === 'hex' &&
-              linkedApp.document.getElementById('maxLength').value === '64' &&
-              /^[0-9a-f]{64}$/.test(linkedApp.document.getElementById('secretPreview').value),
-              'The shared link did not preset the options');
-            linkedApp.document.getElementById('alphabetSelect').value = 'base58';
-            linkedApp.document.getElementById('maxLength').value = '8';
-            linkedApp.startExchange();
-            linkedApp.document.querySelector('#step-1 [data-i18n="resetAll"]').click();
+            const linkedResetButton = linkedApp.document.getElementById('resetOptionsButton');
+            const linkedBundle = linkedApp.document.getElementById('myPublicBundleOut');
             assert(linkedApp.document.getElementById('step-1').classList.contains('active') &&
-              linkedApp.document.getElementById('alphabetSelect').value === 'base58' &&
-              linkedApp.document.getElementById('maxLength').value === '8' &&
-              linkedApp.document.getElementById('alphabetSelect').matches(':disabled'),
-              'Reset all did not retain the selected non-default options');
-            linkedApp.document.getElementById('resetOptionsButton').click();
-            assert(linkedApp.document.getElementById('step-0').classList.contains('active') &&
               linkedApp.document.getElementById('alphabetSelect').value === 'hex' &&
               linkedApp.document.getElementById('maxLength').value === '64' &&
-              !linkedApp.document.getElementById('alphabetSelect').matches(':disabled') &&
-              !linkedApp.document.getElementById('previewLive').hidden,
-              'Reset options did not restore the original link values');
+              linkedApp.document.getElementById('alphabetSelect').matches(':disabled') &&
+              linkedApp.document.getElementById('maxLength').matches(':disabled') &&
+              linkedResetButton.disabled && linkedBundle.value &&
+              linkedApp.document.getElementById('previewLive').hidden,
+              'The complete options link did not start the exchange with locked options');
+            const originalLinkedBundle = linkedBundle.value;
+            linkedResetButton.click();
+            linkedApp.resetFromStep(0);
+            assert(linkedApp.document.getElementById('step-1').classList.contains('active') &&
+              linkedBundle.value === originalLinkedBundle,
+              'Reset options changed the exchange started from a complete link');
+            linkedApp.setLanguage('en');
+            assert(linkedResetButton.disabled &&
+              linkedResetButton.title === 'Options set by the link cannot be reset.',
+              'The disabled options-reset explanation did not follow the language');
+            linkedApp.document.querySelector('#step-1 [data-i18n="resetAll"]').click();
+            assert(linkedApp.document.getElementById('step-1').classList.contains('active') &&
+              linkedApp.document.getElementById('alphabetSelect').value === 'hex' &&
+              linkedApp.document.getElementById('maxLength').value === '64' &&
+              linkedApp.document.getElementById('alphabetSelect').matches(':disabled') &&
+              linkedResetButton.disabled && linkedBundle.value,
+              'Reset all did not retain the options locked by the link');
             let sanitized = '';
             Object.defineProperty(linkedApp.navigator, 'clipboard', {
               configurable: true,
@@ -649,12 +657,45 @@
             const lengthOnlyUrl = new URL(sharedUrl.href);
             lengthOnlyUrl.searchParams.delete('mapping');
             await loadOptionsFrame(lengthOnlyUrl.href);
-            assert(optionsFrame.contentWindow.document.getElementById('alphabetSelect').value === 'ascii94' &&
-              optionsFrame.contentWindow.document.getElementById('maxLength').value === '64',
-              'A length-only link did not use the default mapping');
+            const partialApp = optionsFrame.contentWindow;
+            assert(partialApp.document.getElementById('step-0').classList.contains('active') &&
+              partialApp.document.getElementById('alphabetSelect').value === 'ascii94' &&
+              partialApp.document.getElementById('maxLength').value === '64' &&
+              !partialApp.document.getElementById('resetOptionsButton').disabled,
+              'A length-only link started automatically or did not use the default mapping');
+            partialApp.startExchange();
+            partialApp.document.getElementById('resetOptionsButton').click();
+            assert(partialApp.document.getElementById('step-0').classList.contains('active') &&
+              !partialApp.document.getElementById('alphabetSelect').matches(':disabled'),
+              'A partial options link prevented a normal reset');
+            const mappingOnlyUrl = new URL(sharedUrl.href);
+            mappingOnlyUrl.searchParams.delete('length');
+            await loadOptionsFrame(mappingOnlyUrl.href);
+            assert(optionsFrame.contentWindow.document.getElementById('step-0').classList.contains('active') &&
+              optionsFrame.contentWindow.document.getElementById('alphabetSelect').value === 'hex' &&
+              !optionsFrame.contentWindow.document.getElementById('resetOptionsButton').disabled,
+              'A mapping-only link started automatically');
+            const zeroLengthUrl = new URL(sharedUrl.href);
+            zeroLengthUrl.searchParams.set('length', '0');
+            await loadOptionsFrame(zeroLengthUrl.href);
+            assert(optionsFrame.contentWindow.document.getElementById('step-1').classList.contains('active') &&
+              optionsFrame.contentWindow.document.getElementById('maxLength').value === '0' &&
+              optionsFrame.contentWindow.document.getElementById('resetOptionsButton').disabled,
+              'A complete link with zero length did not start automatically');
+            for (const invalidLength of ['', '-1']) {
+              const invalidUrl = new URL(sharedUrl.href);
+              invalidUrl.searchParams.set('length', invalidLength);
+              await loadOptionsFrame(invalidUrl.href);
+              assert(optionsFrame.contentWindow.document.getElementById('step-0').classList.contains('active') &&
+                !optionsFrame.contentWindow.document.getElementById('resetOptionsButton').disabled &&
+                optionsFrame.contentWindow.document.getElementById('options-hint').classList.contains('error'),
+                'A complete link with an invalid length started automatically');
+            }
             sharedUrl.searchParams.append('mapping', 'base58');
             await loadOptionsFrame(sharedUrl.href);
-            assert(optionsFrame.contentWindow.document.getElementById('alphabetSelect').value === '' &&
+            assert(optionsFrame.contentWindow.document.getElementById('step-0').classList.contains('active') &&
+              !optionsFrame.contentWindow.document.getElementById('resetOptionsButton').disabled &&
+              optionsFrame.contentWindow.document.getElementById('alphabetSelect').value === '' &&
               optionsFrame.contentWindow.document.getElementById('options-hint').classList.contains('error'),
               'An invalid link did not require explicit option selection');
             optionsFrame.contentWindow.document.getElementById('alphabetSelect').value = 'base58';

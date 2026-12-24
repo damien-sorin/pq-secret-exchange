@@ -342,6 +342,10 @@ async function resetCiphertextStep() {
  * @param {number} fromStep - Step number to reset from
  */
 function resetFromStep(fromStep) {
+  if (fromStep === 0 && initialOptions.linkLocked) {
+    console.warn('Cannot reset options supplied by a complete link');
+    return;
+  }
   if (fromStep > appState.currentStep) {
     console.warn(`Cannot reset future step ${fromStep}`);
     return;
@@ -1166,7 +1170,7 @@ function updateFormatOptions() {
 
 function applyOptionsFromUrl() {
   const params = new URLSearchParams(location.search);
-  if (!params.has('mapping') && !params.has('length')) return;
+  if (!params.has('mapping') && !params.has('length')) return false;
   try {
     if (params.getAll('mapping').length > 1 || params.getAll('length').length > 1) {
       throw localizedError('invalidFormatOptions');
@@ -1177,10 +1181,12 @@ function applyOptionsFromUrl() {
     );
     getElement('alphabetSelect').value = options.mapping;
     getElement('maxLength').value = String(options.length);
+    return params.has('mapping') && params.has('length');
   } catch (error) {
     if (error.translationKey !== 'invalidFormatOptions') throw error;
     getElement('alphabetSelect').value = '';
     showErrorBox('options-hint', localizedError('invalidOptionsLink'), ['alphabetSelect']);
+    return false;
   }
 }
 
@@ -1402,13 +1408,24 @@ document.addEventListener('DOMContentLoaded', () => {
   updateStepUI();
   setLanguage(getElement('languageSelect').value);
   setNoticeVisible('localLinkNotice', location.protocol === 'file:');
-  applyOptionsFromUrl();
+  const linkLocked = applyOptionsFromUrl();
   initialOptions = {
     mapping: getElement('alphabetSelect').value,
     length: getElement('maxLength').value,
     invalidLink: localizedErrors.get('options-hint')?.translationKey === 'invalidOptionsLink',
+    linkLocked,
   };
-  if (!localizedErrors.has('options-hint')) refreshOptionsPreview();
+  if (linkLocked) {
+    const resetButton = getElement('resetOptionsButton');
+    resetButton.disabled = true;
+    resetButton.dataset.i18nTitle = 'resetOptionsFixedByLink';
+    resetButton.dataset.i18nAriaLabel = 'resetOptionsFixedByLink';
+    resetButton.title = t('resetOptionsFixedByLink');
+    resetButton.setAttribute('aria-label', t('resetOptionsFixedByLink'));
+    startExchange();
+  } else if (!localizedErrors.has('options-hint')) {
+    refreshOptionsPreview();
+  }
   
   console.log("✓ Ready for key exchange");
 });

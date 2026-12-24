@@ -6,6 +6,8 @@ The [release ZIP](https://github.com/damien-sorin/pq-secret-exchange/releases)
 contains the complete static website and third-party licenses. Extract it to a
 static web server; no application server or Node.js is needed at runtime.
 Use HTTPS for network hosting, or localhost for local development.
+Links with both valid exchange options start the exchange automatically and
+keep those options locked. Incomplete links still require a manual start.
 
 ## Develop
 

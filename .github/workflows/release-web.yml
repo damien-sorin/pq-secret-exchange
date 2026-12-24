@@ -1,7 +1,9 @@
-name: Release web
+name: Build and deploy web
 
 on:
   push:
+    branches:
+      - dev
     tags:
       - '[0-9][0-9][0-9][0-9]-[0-9][0-9].*-web*'
 
@@ -13,6 +15,7 @@ env:
 
 jobs:
   build:
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     outputs:
       prerelease: ${{ steps.version.outputs.prerelease }}
@@ -45,22 +48,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Build browser dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          for package in noble-hashes noble-post-quantum; do
-            npm ci --no-audit --no-fund --prefix "web/build/$package"
-            npm run build --prefix "web/build/$package"
-          done
-
-      - name: Check JavaScript syntax
-        shell: bash
-        run: |
-          set -euo pipefail
-          for file in web/*.js web/libs/*.js web/libs/ext/*.js; do
-            node --check "$file"
-          done
+      - uses: ./.github/actions/build-web
 
       - name: Package website
         shell: bash
@@ -109,6 +97,7 @@ jobs:
 
   deploy:
     needs: release
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/dev' || needs.release.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -122,8 +111,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: dev
 
-      - name: Assemble stable and unstable sites
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: ./.github/actions/build-web
+
+      - name: Assemble development and release sites
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -132,7 +129,7 @@ jobs:
           releases="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
           pattern='^[0-9]{4}-(0[1-9]|1[0-2])\.(0|[1-9][0-9]*)-web(-(alpha|beta)\.[1-9][0-9]*)?$'
           stable_pattern='^[0-9]{4}-(0[1-9]|1[0-2])\.(0|[1-9][0-9]*)-web$'
-          unstable="$(jq -er --arg pattern "$pattern" \
+          unstable="$(jq -r --arg pattern "$pattern" \
             '[.[][] | select(.draft == false and .published_at != null) |
               select(.tag_name | test($pattern))] |
               sort_by(.published_at, .id) | last | .tag_name // empty' <<< "$releases")"
@@ -153,7 +150,18 @@ jobs:
 
           mkdir site
           cp .github/pages/index.html site/index.html
-          download_release "$unstable" site/unstable
+          mkdir site/dev
+          cp web/index.html web/styles.css web/*.js LICENSE site/dev/
+          cp -R web/libs site/dev/libs
+          jq -n --arg commit "$(git rev-parse HEAD)" \
+            '{version: "dev", commit: $commit}' > site/dev/version.json
+
+          if [[ -n "$unstable" ]]; then
+            download_release "$unstable" site/unstable
+          else
+            mkdir site/unstable
+            cp .github/pages/unstable-pending.html site/unstable/index.html
+          fi
           if [[ -n "$stable" ]]; then
             download_release "$stable" site/stable
           else

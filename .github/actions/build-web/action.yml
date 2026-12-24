@@ -1,0 +1,21 @@
+name: Build web dependencies
+description: Build browser bundles and check JavaScript syntax
+runs:
+  using: composite
+  steps:
+    - name: Build browser dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        for package in noble-hashes noble-post-quantum; do
+          npm ci --no-audit --no-fund --prefix "web/build/$package"
+          npm run build --prefix "web/build/$package"
+        done
+
+    - name: Check JavaScript syntax
+      shell: bash
+      run: |
+        set -euo pipefail
+        for file in web/*.js web/libs/*.js web/libs/ext/*.js; do
+          node --check "$file"
+        done

@@ -51,5 +51,7 @@ reachable from `dev`; stable tags must be reachable from `main`.
 
 [GitHub Actions](../.github/workflows/release-web.yml) builds the release ZIP
 and deploys the most recently published web release to `unstable/` and the
-most recent stable web release to `stable/`. The build checks JavaScript syntax;
-the browser tests are run separately.
+most recent stable web release to `stable/`. Pushes to `dev` also update `dev/`
+with the current development branch; deployments rebuild all three paths
+together. The `github-pages` environment must allow the `dev` branch and web
+release tags. The build checks JavaScript syntax; browser tests run separately.

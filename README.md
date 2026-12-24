@@ -12,6 +12,7 @@ participants need compatible application versions.
 
 - [Stable web version](https://damien-sorin.github.io/pq-secret-exchange/stable/)
 - [Current unstable web version](https://damien-sorin.github.io/pq-secret-exchange/unstable/)
+- [Development web version](https://damien-sorin.github.io/pq-secret-exchange/dev/)
 - [Releases](https://github.com/damien-sorin/pq-secret-exchange/releases)
 
 ## License

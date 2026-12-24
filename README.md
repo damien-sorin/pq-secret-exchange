@@ -10,7 +10,7 @@ Android is planned; interoperability must be established when it is
 implemented. Public bundles currently have no version identifier, so both
 participants need compatible application versions.
 
-- [Stable web version](https://damien-sorin.github.io/pq-secret-exchange/stable/)
+- [Stable web version](https://damien-sorin.github.io/pq-secret-exchange/)
 - [Current unstable web version](https://damien-sorin.github.io/pq-secret-exchange/unstable/)
 - [Development web version](https://damien-sorin.github.io/pq-secret-exchange/dev/)
 - [Releases](https://github.com/damien-sorin/pq-secret-exchange/releases)

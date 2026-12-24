@@ -149,7 +149,21 @@ jobs:
           }
 
           mkdir site
-          cp .github/pages/index.html site/index.html
+          if [[ -n "$stable" ]]; then
+            download_release "$stable" site/stable
+            for reserved in dev stable unstable; do
+              if [[ -e "site/stable/$reserved" || -L "site/stable/$reserved" ]]; then
+                echo "::error::Stable release contains reserved path: $reserved"
+                exit 1
+              fi
+            done
+            cp -R site/stable/. site/
+          else
+            cp .github/pages/stable-pending.html site/index.html
+            mkdir site/stable
+            cp .github/pages/stable-redirect.html site/stable/index.html
+          fi
+
           mkdir site/dev
           cp web/index.html web/styles.css web/*.js LICENSE site/dev/
           cp -R web/libs site/dev/libs
@@ -161,12 +175,6 @@ jobs:
           else
             mkdir site/unstable
             cp .github/pages/unstable-pending.html site/unstable/index.html
-          fi
-          if [[ -n "$stable" ]]; then
-            download_release "$stable" site/stable
-          else
-            mkdir site/stable
-            cp .github/pages/stable-pending.html site/stable/index.html
           fi
 
       - uses: actions/upload-pages-artifact@v3

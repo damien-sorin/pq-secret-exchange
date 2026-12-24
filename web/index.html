@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="appTitle">PQ-KEM Schlüsselaustausch</title>
-  <link rel="stylesheet" href="styles.css?v=4.17">
+  <link rel="stylesheet" href="styles.css?v=4.19">
 </head>
 <body>
   <header>
@@ -44,14 +44,14 @@
         <section data-control="actions" data-label="shareOptions">
           <button type="button" class="btn ghost copy-feedback" id="copyOptionsLinkButton" onclick="copyOptionsLink(this)"><span data-i18n="copyOptionsLink">Link kopieren</span><span class="copy-confirmation" data-i18n="copied">Kopiert ✓</span></button>
         </section>
-        <div class="btn-row step-actions">
-          <button type="button" class="btn" id="startExchangeButton" data-i18n="startExchange" onclick="startExchange()">Austausch Starten</button>
-          <button type="button" class="btn ghost" id="resetOptionsButton" data-i18n="resetOptions" data-i18n-title="resetOptionsDescription" data-i18n-aria-label="resetOptionsAccessible" title="Stellt die beim Öffnen gewählten Optionen wieder her und setzt den Austausch zurück." aria-label="Optionen zurücksetzen – stellt die beim Öffnen gewählten Optionen wieder her und setzt den Austausch zurück." onclick="resetFromStep(0)">Optionen zurücksetzen</button>
-        </div>
         <div class="notice-stack">
           <div id="options-hint" data-notice="error" hidden></div>
           <div id="options-copy-hint" data-notice="error" hidden></div>
           <div id="localLinkNotice" data-notice="warning" data-i18n="localLinkNotice" hidden></div>
+        </div>
+        <div class="btn-row step-actions">
+          <button type="button" class="btn" id="startExchangeButton" data-i18n="startExchange" onclick="startExchange()">Austausch Starten</button>
+          <button type="button" class="btn ghost" id="resetOptionsButton" data-i18n="resetOptions" data-i18n-title="resetOptionsDescription" data-i18n-aria-label="resetOptionsAccessible" title="Stellt die beim Öffnen gewählten Optionen wieder her und setzt den Austausch zurück." aria-label="Optionen zurücksetzen – stellt die beim Öffnen gewählten Optionen wieder her und setzt den Austausch zurück." onclick="resetFromStep(0)">Optionen zurücksetzen</button>
         </div>
       </div>
     </section>
@@ -85,28 +85,19 @@
           </div>
         </details>
 
-        <section id="publicBundleDraft" data-control="output" data-field-id="myPublicBundleOut" data-label="publicBundle" data-meta="forSending" data-rows="3" data-copy="fixed"></section>
-
-        <section data-control="actions" data-label="prepareBundle" id="prepareBundleActions">
-          <button type="button" class="btn" id="lockPublicKeyButton" data-i18n="lockAndContinue" data-i18n-title="lockAndContinueFull" data-i18n-aria-label="lockAndContinueFull" title="Fixieren und weiter" aria-label="Fixieren und weiter" onclick="lockPublicKey()">Fixieren</button>
+        <h2 class="label-row actions-heading" data-i18n="prepareBundle">Auto-Generierung</h2>
+        <section id="publicBundleDraft" data-control="output" data-field-id="myPublicBundleOut" data-label="publicBundle" data-meta="forSending" data-rows="3" data-copy="conditional" data-copy-id="copyPublicBundleButton">
+          <button type="button" class="btn" id="lockPublicKeyButton" data-output-lock data-i18n="lockAndContinue" data-i18n-title="lockAndContinueFull" data-i18n-aria-label="lockAndContinueFull" title="Fixieren und weiter" aria-label="Fixieren und weiter" onclick="lockPublicKey()">Fixieren</button>
         </section>
         </fieldset>
-        <fieldset class="step-controls" id="step2-content" data-phase="2" disabled>
+        <fieldset class="step-controls explanation-only" id="step2-content" data-phase="2" disabled>
         <div class="step-explanation" hidden>
           <p><strong data-i18n="step2Explanation">Schritt 2 Erklärung:</strong></p>
           <p data-i18n="step2Intro">Kopiere das fixierte Public Bundle und sende es deinem Partner. Füge das Public Bundle deines Partners unten ein.</p>
         </div>
-        <section data-control="output" data-field-id="myPublicBundleStep2Out" data-label="yourPublicBundle" data-meta="forSending" data-rows="3" data-copy="always"></section>
         </fieldset>
         <fieldset class="step-controls" id="step3-content" data-phase="1" disabled>
           <section data-control="input" data-field-id="peerPublicBundleIn" data-label="peerPublicKey" data-rows="3" data-error="step3-hint-box" data-input-action="processPeerBundle"></section>
-        </fieldset>
-        <fieldset class="step-controls" data-phase="1" disabled>
-          <div class="btn-row step-actions">
-            <button type="button" class="btn" id="generateSecretButton" data-i18n="generateSecret" onclick="generateSecret()" disabled>Geheimnis erzeugen</button>
-            <span data-reset-control="step" data-from="1"></span>
-            <span data-reset-control="all" data-from="1"></span>
-          </div>
         </fieldset>
         <div class="notice-stack">
           <div id="step1-hint-box" data-notice="error" hidden></div>
@@ -116,6 +107,13 @@
           <div id="step2-info" data-notice="info" hidden></div>
           <div id="step3-info" data-notice="info" hidden></div>
         </div>
+        <fieldset class="step-controls" data-phase="1" disabled>
+          <div class="btn-row step-actions">
+            <button type="button" class="btn" id="generateSecretButton" data-i18n="generateSecret" onclick="generateSecret()" disabled>Geheimnis erzeugen</button>
+            <span data-reset-control="step" data-from="1"></span>
+            <span data-reset-control="all" data-from="1"></span>
+          </div>
+        </fieldset>
       </div>
     </div>
 
@@ -139,23 +137,18 @@
             <li data-i18n="step3Item3">Zusätzlich wird ein gemeinsamer X25519-Anteil berechnet.</li>
           </ul>
         </div>
-        <section id="ciphertextDraft" data-control="output" data-field-id="myCiphertextOut" data-label="yourCiphertext" data-status-id="ciphertextStatus" data-rows="3" data-copy="conditional" data-copy-id="copyCiphertextButton"></section>
-
-        <section data-control="actions" data-label="prepareCiphertext" id="prepareCiphertextActions">
-          <button type="button" class="btn" id="lockCiphertextButton" data-i18n="lockAndContinue" data-i18n-title="lockAndContinueFull" data-i18n-aria-label="lockAndContinueFull" title="Fixieren und weiter" aria-label="Fixieren und weiter" onclick="lockCiphertext()" disabled>Fixieren</button>
+        <h2 class="label-row actions-heading" data-i18n="prepareCiphertext">Teilgeheimnis fixieren</h2>
+        <section id="ciphertextDraft" data-control="output" data-field-id="myCiphertextOut" data-label="yourCiphertext" data-status-id="ciphertextStatus" data-rows="3" data-copy="conditional" data-copy-id="copyCiphertextButton">
+          <button type="button" class="btn" id="lockCiphertextButton" data-output-lock data-i18n="lockAndContinue" data-i18n-title="lockAndContinueFull" data-i18n-aria-label="lockAndContinueFull" title="Fixieren und weiter" aria-label="Fixieren und weiter" onclick="lockCiphertext()" disabled>Fixieren</button>
         </section>
         </fieldset>
-        <fieldset class="step-controls" id="step4-content" data-phase="4" disabled>
+        <fieldset class="step-controls explanation-only" id="step4-content" data-phase="4" disabled>
         <div class="step-explanation" hidden>
           <p><strong data-i18n="step4Explanation">Schritt 3 Erklärung:</strong></p>
-          <p data-i18n="step4Intro">Sende das fixierte verschlüsselte Teilgeheimnis an deinen Partner und bestätige anschließend den Versand.</p>
+          <p data-i18n="step4Intro">Sende das fixierte verschlüsselte Teilgeheimnis an deinen Partner und füge sein Teilgeheimnis unten ein.</p>
         </div>
-        <section data-control="output" data-field-id="myCiphertextStep4Out" data-label="yourCiphertext" data-meta="forSending" data-rows="3" data-copy="always"></section>
-        <section data-control="actions" data-label="sendCiphertext" id="sendCiphertextActions">
-          <button type="button" class="btn" data-i18n="bundleSent" data-i18n-title="bundleSentFull" data-i18n-aria-label="bundleSentAccessible" title="An Partner gesendet" aria-label="Gesendet – an Partner gesendet" onclick="confirmCiphertextSent()">Gesendet</button>
-        </section>
         </fieldset>
-        <fieldset class="step-controls" id="step5-content" data-phase="5" disabled>
+        <fieldset class="step-controls" id="peerCiphertext-content" data-phase="3" disabled>
         <div class="step-explanation" hidden>
           <p><strong data-i18n="step5Explanation">Schritt 3 Erklärung:</strong></p>
           <p data-i18n="step5Intro">Füge das verschlüsselte Teilgeheimnis deines Partners ein:</p>
@@ -168,15 +161,10 @@
           </ul>
         </div>
 
-        <section data-control="input" data-field-id="peerCiphertextIn" data-label="peerCiphertext" data-rows="3" data-error="step5-hint-box" data-input-action="computeSharedSecret"></section>
-        <section data-control="output" data-field-id="finalPasswordOut" data-label="yourPassword" data-rows="1" data-copy="always" data-copy-label="copyPassword" data-secret></section>
-
+        <section data-control="input" data-field-id="peerCiphertextIn" data-label="peerCiphertext" data-rows="3" data-error="step5-hint-box" data-input-action="processPeerCiphertext"></section>
         </fieldset>
-        <fieldset class="step-controls" data-phase="3" disabled>
-          <div class="btn-row step-actions">
-            <span data-reset-control="step" data-from="3" data-reset-handler="ciphertext"></span>
-            <span data-reset-control="all" data-from="1"></span>
-          </div>
+        <fieldset class="step-controls" id="step5-content" data-phase="5" disabled>
+        <section data-control="output" data-field-id="finalPasswordOut" data-label="yourPassword" data-rows="1" data-copy="always" data-copy-label="copyPassword" data-secret></section>
         </fieldset>
         <div class="notice-stack">
           <div id="ciphertext-hint-box" data-notice="error" hidden></div>
@@ -191,6 +179,13 @@
             </div>
           </div>
         </div>
+        <fieldset class="step-controls" data-phase="3" disabled>
+          <div class="btn-row step-actions">
+            <button type="button" class="btn" id="computeSharedSecretButton" data-i18n="retrySharedSecret" onclick="computeSharedSecret()" hidden disabled>Berechnung wiederholen</button>
+            <span data-reset-control="step" data-from="3" data-reset-handler="ciphertext"></span>
+            <span data-reset-control="all" data-from="1"></span>
+          </div>
+        </fieldset>
       </div>
     </div>
   </div>
@@ -254,8 +249,8 @@
   <script src="libs/ml-kem.js?v=1.0"></script>
   <script src="libs/hybrid-secret.js?v=1.1"></script>
   <script src="libs/crypto-api.js?v=1.1"></script>
-  <script src="translations.js?v=4.10"></script>
-  <script src="controls.js?v=1.4"></script>
-  <script src="app.js?v=4.22"></script>
+  <script src="translations.js?v=4.11"></script>
+  <script src="controls.js?v=1.5"></script>
+  <script src="app.js?v=4.23"></script>
 </body>
 </html>

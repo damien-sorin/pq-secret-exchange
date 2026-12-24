@@ -236,12 +236,18 @@
     .step-controls[hidden], .step-controls > section[hidden] {
       display: none;
     }
+    .step-controls.explanation-only:not([hidden]) {
+      display: contents;
+    }
     .step-output {
       display: flex;
       flex-direction: column;
       gap: 0.4rem;
     }
-    .notice-stack, .notice-items {
+    .notice-stack {
+      display: contents;
+    }
+    .notice-items {
       display: flex;
       flex-direction: column;
       gap: 0.5rem;

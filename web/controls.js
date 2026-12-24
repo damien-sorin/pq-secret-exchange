@@ -64,8 +64,17 @@ function initializeControls(inputActions, selectActions, copyAction, resetAction
         button.querySelector('span').dataset.i18n = copyLabel || 'copy';
         if (copyId) button.id = copyId;
         if (copy === 'fixed') button.dataset.copyWhenFixed = '';
-        if (copy !== 'always') button.hidden = true;
-        if (copy === 'conditional') button.disabled = true;
+        if (copy !== 'always') button.disabled = true;
+        const lockButton = container.querySelector(':scope > [data-output-lock]');
+        if (lockButton) {
+          if (!(lockButton instanceof HTMLButtonElement) || copy !== 'conditional') {
+            throw new Error(`Invalid output lock configuration: ${fieldId}`);
+          }
+          const actions = document.createElement('div');
+          actions.className = 'btn-row';
+          button.replaceWith(actions);
+          actions.append(lockButton, button);
+        }
         button.addEventListener('click', () => copyAction(fieldId, button));
         if (Object.hasOwn(container.dataset, 'secret')) field.classList.add('final-secret-output');
       }

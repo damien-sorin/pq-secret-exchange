@@ -62,6 +62,8 @@ let peerBundleAttempt = 0;
 let validatedPeerBundleValue = null;
 let peerBundleGenerating = false;
 let peerCiphertextAttempt = 0;
+let validatedPeerCiphertextValue = null;
+let peerCiphertextComputing = false;
 let initialOptions;
 
 // ============================================================================
@@ -73,6 +75,7 @@ const HINT_FIELDS = {
   hintWaitKey: ['peerPublicBundleIn'],
   peerBundleFormatValid: ['peerPublicBundleIn'],
   hintWaitCiphertext: ['peerCiphertextIn'],
+  peerCiphertextFormatValid: ['peerCiphertextIn'],
 };
 
 function initializeNotices() {
@@ -247,18 +250,12 @@ function toggleStepExpand(stepId) {
 function goToStep(stepId, hint) {
   const previousStep = document.querySelector('.step-item.active')?.id;
   appState.currentStep = stepId;
-  if (stepId === 2) {
-    displayElement('myPublicBundleStep2Out', getValue('myPublicBundleOut'));
-  }
-  if (stepId === 4) {
-    displayElement('myCiphertextStep4Out', getValue('myCiphertextOut'));
-  }
   if (hint) {
     showStepHint(stepId, hint);
   }
   updateStepUI();
   const activeStep = document.querySelector('.step-item.active');
-  focusFirstStepInput(stepId, { preventScroll: previousStep !== activeStep.id });
+  focusFirstStepInput({ preventScroll: previousStep !== activeStep.id });
   if (previousStep !== activeStep.id) {
     activeStep.scrollIntoView({
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
@@ -267,9 +264,8 @@ function goToStep(stepId, hint) {
   }
 }
 
-function focusFirstStepInput(stepId, options) {
-  const content = stepId === 1 || stepId === 2
-    ? getElement('exchange-content') : getElement(`step${stepId}-content`);
+function focusFirstStepInput(options) {
+  const content = document.querySelector('.step-item.active');
   const fields = content.querySelectorAll(
     'input:not([type="hidden"]):not([readonly]):not(:disabled), ' +
     'textarea:not([readonly]):not(:disabled), select:not(:disabled)'
@@ -305,13 +301,9 @@ function updateStepUI() {
   [2, 4, 5].forEach((phase) => {
     getElement(`step${phase}-content`).hidden = phase > appState.currentStep;
   });
-  getElement('publicBundleDraft').hidden = appState.locks.publicKeyLocked;
-  getElement('prepareBundleActions').hidden = appState.locks.publicKeyLocked;
-  getElement('ciphertextDraft').hidden = appState.locks.ciphertextLocked;
-  getElement('prepareCiphertextActions').hidden = appState.locks.ciphertextLocked;
-  getElement('sendCiphertextActions').hidden = appState.completed.has(4);
   STEPS.forEach((step) => updateHintUI(step.id));
   updatePeerBundleActionUI();
+  updatePeerCiphertextActionUI();
   getElement('optionsFields').disabled = appState.completed.has(0);
   if (appState.completed.has(0)) getElement('previewLive').hidden = true;
 }
@@ -334,6 +326,9 @@ async function resetCiphertextStep() {
   updateCiphertextStatusUI();
   goToStep(3);
   await regenerateCiphertext();
+  if (appState.ciphertextReady && validatedPeerCiphertextValue === getValue('peerCiphertextIn')) {
+    computeSharedSecret();
+  }
 }
 
 /**
@@ -423,7 +418,6 @@ function resetStepContent(stepNum) {
       break;
       
     case 2:
-      clearElementById('myPublicBundleStep2Out');
       hideErrorBox('step2-hint-box');
       break;
 
@@ -445,7 +439,6 @@ function resetStepContent(stepNum) {
       break;
       
     case 4:
-      clearElementById('myCiphertextStep4Out');
       hideErrorBox('step4-hint-box');
       break;
 
@@ -456,6 +449,8 @@ function resetStepContent(stepNum) {
       appState.secrets.sasDigest = null;
       
       const peerCiphertextInput = getElement('peerCiphertextIn');
+      validatedPeerCiphertextValue = null;
+      peerCiphertextComputing = false;
       peerCiphertextInput.value = '';
       peerCiphertextInput.readOnly = false;
       peerCiphertextInput.removeAttribute('aria-invalid');
@@ -570,7 +565,7 @@ function lockPublicKey() {
   if (appState.completed.has(1)) {
     if (appState.currentStep === 2) {
       updateStepUI();
-      focusFirstStepInput(2);
+      focusFirstStepInput();
     }
     return;
   }
@@ -584,8 +579,11 @@ function lockPublicKey() {
 function updateKeyStatusUI() {
   const statusEl = getElement('keyStatus');
   if (!statusEl) return;
+  const ready = !!appState.keys.publicBundle && !!getValue('myPublicBundleOut');
+  getElement('lockPublicKeyButton').disabled = appState.locks.publicKeyLocked || !ready;
+  getElement('copyPublicBundleButton').disabled = !appState.locks.publicKeyLocked || !ready;
   document.querySelectorAll('#step-1 [data-copy-when-fixed]').forEach((button) => {
-    button.hidden = !appState.locks.publicKeyLocked;
+    button.disabled = !appState.locks.publicKeyLocked || !ready;
   });
   
   if (localizedErrors.has('step1-hint-box')) {
@@ -771,7 +769,7 @@ function lockCiphertext() {
   if (appState.completed.has(3)) {
     if (appState.currentStep === 4) {
       updateStepUI();
-      focusFirstStepInput(4);
+      focusFirstStepInput();
     }
     return;
   }
@@ -783,20 +781,6 @@ function lockCiphertext() {
   goToStep(4, 'hintSendCiphertext');
 }
 
-function confirmCiphertextSent() {
-  if (appState.currentStep !== 4 && !appState.completed.has(4)) return;
-  if (appState.completed.has(4)) {
-    if (appState.currentStep === 5) {
-      updateStepUI();
-      focusFirstStepInput(5);
-    }
-    return;
-  }
-  appState.completed.add(4);
-  clearStepHint(4);
-  goToStep(5, 'hintWaitCiphertext');
-}
-
 /**
  * Update ciphertext status UI
  */
@@ -804,9 +788,9 @@ function updateCiphertextStatusUI() {
   const statusEl = getElement('ciphertextStatus');
   if (!statusEl) return;
   const copyButton = getElement('copyCiphertextButton');
-  copyButton.hidden = !appState.locks.ciphertextLocked;
-  copyButton.disabled = !appState.ciphertextReady;
-  getElement('lockCiphertextButton').disabled = !appState.ciphertextReady;
+  copyButton.disabled = !appState.locks.ciphertextLocked || !appState.ciphertextReady;
+  getElement('lockCiphertextButton').disabled = appState.locks.ciphertextLocked || !appState.ciphertextReady;
+  updatePeerCiphertextActionUI();
   
   if (appState.locks.ciphertextLocked) {
     statusEl.textContent = t('locked');
@@ -824,35 +808,85 @@ function updateCiphertextStatusUI() {
 // 5. STEP 5: SHARED SECRET COMPUTATION
 // ============================================================================
 
+function validatePeerCiphertext() {
+  const field = getElement('peerCiphertextIn');
+  try {
+    if (!field.value.trim()) throw localizedError('peerCiphertextRequired');
+    let ciphertext;
+    try {
+      ciphertext = CryptoAPI.decodeBase64(field.value.replace(/\s+/g, ''));
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'InvalidCharacterError') {
+        throw localizedError('invalidCiphertextFormat');
+      }
+      throw error;
+    }
+    if (ciphertext.length !== 1568) {
+      throw localizedError('invalidCiphertextLength', { actual: ciphertext.length, expected: 1568 });
+    }
+    field.removeAttribute('aria-invalid');
+    hideErrorBox('step5-hint-box');
+    return ciphertext;
+  } catch (error) {
+    if (!['peerCiphertextRequired', 'invalidCiphertextFormat', 'invalidCiphertextLength'].includes(error?.translationKey)) {
+      throw error;
+    }
+    field.setAttribute('aria-invalid', 'true');
+    showErrorBox('step5-hint-box', error, ['peerCiphertextIn']);
+    return null;
+  }
+}
+
+function processPeerCiphertext() {
+  const field = getElement('peerCiphertextIn');
+  if (appState.currentStep < 3 || !getElement('peerPublicBundleIn').readOnly || field.readOnly) return;
+  peerCiphertextAttempt++;
+  peerCiphertextComputing = false;
+  validatedPeerCiphertextValue = null;
+  clearStepHint(5);
+  if (validatePeerCiphertext()) {
+    validatedPeerCiphertextValue = field.value;
+    showStepHint(5, 'peerCiphertextFormatValid', 2000);
+    if (appState.ciphertextReady) {
+      computeSharedSecret();
+      return;
+    }
+  }
+  updatePeerCiphertextActionUI();
+}
+
+function updatePeerCiphertextActionUI() {
+  const field = getElement('peerCiphertextIn');
+  const button = getElement('computeSharedSecretButton');
+  button.hidden = validatedPeerCiphertextValue !== field.value || !localizedErrors.has('step5-hint-box');
+  button.disabled = !appState.ciphertextReady ||
+    validatedPeerCiphertextValue !== field.value || field.readOnly || peerCiphertextComputing;
+}
+
 /**
  * Compute final shared secret from peer's ciphertext
  */
 async function computeSharedSecret() {
   const field = getElement('peerCiphertextIn');
-  if (appState.currentStep !== 5 || field.readOnly) return;
+  if (appState.currentStep < 3 || !getElement('peerPublicBundleIn').readOnly ||
+      field.readOnly || peerCiphertextComputing) return;
+  if (field.value !== validatedPeerCiphertextValue) {
+    processPeerCiphertext();
+    return;
+  }
+  if (field.value !== validatedPeerCiphertextValue || !appState.ciphertextReady) return;
+  const peerCtToMe = validatePeerCiphertext();
+  if (!peerCtToMe) {
+    updatePeerCiphertextActionUI();
+    return;
+  }
+  if (!appState.locks.ciphertextLocked) lockCiphertext();
+  if (!appState.locks.ciphertextLocked) return;
   const attempt = ++peerCiphertextAttempt;
+  peerCiphertextComputing = true;
+  clearStepHint(5);
+  updatePeerCiphertextActionUI();
   try {
-    const ctB64 = field.value;
-    if (!ctB64.trim()) throw localizedError('peerCiphertextRequired');
-    
-    // Decode and validate ciphertext
-    let peerCtToMe;
-    try {
-      peerCtToMe = CryptoAPI.decodeBase64(ctB64.replace(/\s+/g, ''));
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'InvalidCharacterError') {
-        throw localizedError('invalidCiphertextFormat');
-      }
-      throw err;
-    }
-    if (peerCtToMe.length !== 1568) {
-      throw localizedError('invalidCiphertextLength', { actual: peerCtToMe.length, expected: 1568 });
-    }
-
-    field.removeAttribute('aria-invalid');
-    hideErrorBox('step5-hint-box');
-    clearStepHint(5);
-    
     // Decapsulate to recover peer's shared secret
     const decResult = CryptoAPI.PostQuantumKEM.decapsulate(
       peerCtToMe,
@@ -882,9 +916,9 @@ async function computeSharedSecret() {
       ciphertextB: localFirst ? myCiphertext : peerCtToMe
     });
     
-    if (attempt !== peerCiphertextAttempt || appState.currentStep !== 5) return;
+    if (attempt !== peerCiphertextAttempt || appState.currentStep < 4) return;
     const sasDigest = await deriveSASDigest(finalSecret);
-    if (attempt !== peerCiphertextAttempt || appState.currentStep !== 5) return;
+    if (attempt !== peerCiphertextAttempt || appState.currentStep < 4) return;
     field.readOnly = true;
     appState.secrets.pqFromPeer = pqFromPeer;
     appState.secrets.final = finalSecret;
@@ -892,19 +926,21 @@ async function computeSharedSecret() {
     appState.secrets.sasDigest = sasDigest;
     
     // Mark step complete and display the result
+    appState.completed.add(4);
     appState.completed.add(5);
     updateFormatOptions();
-    updateStepUI();
+    goToStep(5);
     
     console.log("✓ Shared secret computed successfully");
   } catch (err) {
     if (attempt !== peerCiphertextAttempt) return;
-    const invalidInput = ['peerCiphertextRequired', 'invalidCiphertextFormat', 'invalidCiphertextLength'].includes(err?.translationKey);
-    if (invalidInput) {
-      field.setAttribute('aria-invalid', 'true');
-    }
     console.error("Error computing secret:", err);
-    showErrorBox('step5-hint-box', err, invalidInput ? ['peerCiphertextIn'] : []);
+    showErrorBox('step5-hint-box', err);
+  } finally {
+    if (attempt === peerCiphertextAttempt) {
+      peerCiphertextComputing = false;
+      updatePeerCiphertextActionUI();
+    }
   }
 }
 
@@ -1389,7 +1425,7 @@ function hideErrorBox(id) {
 document.addEventListener('DOMContentLoaded', () => {
   console.log("🚀 PQ-KEM Key Exchange initialized");
   initializeControls(
-    { processPeerBundle, computeSharedSecret },
+    { processPeerBundle, processPeerCiphertext },
     { language: setLanguage, format: updateFormatOptions },
     copyText,
     resetFromStep,

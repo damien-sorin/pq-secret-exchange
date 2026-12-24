@@ -45,7 +45,7 @@
         const mappingSelect = app.document.getElementById('alphabetSelect');
         const outputControls = [...app.document.querySelectorAll('[data-control="output"], [data-control="preview"]')];
         const inputControls = [...app.document.querySelectorAll('[data-control="input"]')];
-        assert(outputControls.length === 9 && outputControls.every((control) => {
+        assert(outputControls.length === 7 && outputControls.every((control) => {
           const field = control.querySelector('textarea');
           return field?.readOnly && control.querySelector('label')?.htmlFor === field.id &&
             control.querySelector('.output-count')?.dataset.characterCountFor === field.id;
@@ -122,14 +122,15 @@
           assert(condition(), message);
         };
         const futureTextareas = () =>
-          [...app.document.querySelectorAll('#step2-content textarea, #step3-content textarea, #ciphertext-content textarea, #step4-content textarea, #step5-content textarea')];
+          [...app.document.querySelectorAll('#step2-content textarea, #step3-content textarea, #ciphertext-content textarea, #step4-content textarea, #peerCiphertext-content textarea, #step5-content textarea')];
         assert(futureTextareas().every((field) => !field.value),
           'A future step contained data on startup');
         const stepControls = (step) =>
           [...app.document.querySelectorAll(`#step${step}-content button, #step${step}-content input, ` +
             `#step${step}-content select, #step${step}-content textarea`)];
-        assert([1, 2, 3, 4, 5].every((step) =>
-          stepControls(step).length > 0 && stepControls(step).every((control) => control.matches(':disabled'))),
+        assert([1, 3, 5].every((step) =>
+          stepControls(step).length > 0 && stepControls(step).every((control) => control.matches(':disabled'))) &&
+          [2, 4].every((step) => app.document.getElementById(`step${step}-content`).hidden),
           'A future step contains an enabled control');
         const optionsPanel = app.document.querySelector('.exchange-options');
         const visibleSteps = [...app.document.querySelectorAll('#step-guide > .step-item')];
@@ -143,6 +144,13 @@
         const optionsLength = app.document.getElementById('maxLength');
         const optionsButton = app.document.getElementById('copyOptionsLinkButton');
         const shareHeading = optionsButton.closest('section').querySelector('h2');
+        const bundleLabel = app.document.querySelector('label[for="myPublicBundleOut"]');
+        const partnerBundleLabel = app.document.querySelector('label[for="peerPublicBundleIn"]');
+        const bundleHeading = app.document.querySelector('[data-i18n="prepareBundle"]');
+        assert(bundleLabel.textContent === 'Eigenes Public Bundle' &&
+          partnerBundleLabel.textContent === 'Public Bundle des Partners' &&
+          bundleHeading.textContent === 'Auto-Generierung',
+          'Public-bundle labels are incorrect');
         assert(shareHeading.textContent === 'Austauschoptionen teilen' &&
           shareHeading.compareDocumentPosition(optionsButton) & app.Node.DOCUMENT_POSITION_FOLLOWING,
           'Options-sharing heading is missing or misplaced');
@@ -295,11 +303,14 @@
           optionsToggle.getAttribute('aria-expanded') === 'false',
           'Starting the exchange did not advance to key generation');
         const noticeStacks = [...app.document.querySelectorAll('.notice-stack')];
-        assert(noticeStacks.length === 3 && noticeStacks.every((stack) =>
-          [...stack.children].map((group) => group.dataset.noticeGroup).join(',') === 'error,warning,info' &&
-          [...stack.parentElement.querySelectorAll('.step-actions, [data-control="actions"]')].every((action) =>
-            action.compareDocumentPosition(stack) & app.Node.DOCUMENT_POSITION_FOLLOWING)),
-          'Notices are not ordered after all step actions');
+        assert(noticeStacks.length === 3 && noticeStacks.every((stack) => {
+          const footer = stack.nextElementSibling;
+          const actionRow = footer?.matches('.step-actions') ? footer : footer?.querySelector(':scope > .step-actions');
+          return [...stack.children].map((group) => group.dataset.noticeGroup).join(',') === 'error,warning,info' &&
+            footer === stack.parentElement.lastElementChild && actionRow &&
+            [...stack.parentElement.querySelectorAll('[data-control="actions"]')].every((action) =>
+              action.compareDocumentPosition(stack) & app.Node.DOCUMENT_POSITION_FOLLOWING);
+        }), 'Notices are not immediately before the separated step footer');
         const noticeStack = noticeStacks[1];
         const noticeGroup = (kind) => noticeStack.querySelector(`[data-notice-group="${kind}"]`);
         const noticeField = app.document.getElementById('peerPublicBundleIn');
@@ -318,6 +329,9 @@
         const infoB = addTestNotice('info', 'test-info-b');
         try {
           app.showStepHint(3, 'hintSendBundle');
+          assert(!app.document.querySelector('#step3-info strong'),
+            'The send hint contains unnecessary emphasis');
+          app.showStepHint(3, 'hintWaitKey');
           const headingStyle = app.getComputedStyle(noticeGroup('info').querySelector('.notice-heading'));
           const strongStyle = app.getComputedStyle(app.document.querySelector('#step3-info strong'));
           const sizeRatio = parseFloat(headingStyle.fontSize) / parseFloat(strongStyle.fontSize);
@@ -436,13 +450,13 @@
           app.document.querySelector('[data-i18n="yourPassword"]').textContent === 'Gemeinsames Geheimnis' &&
           app.document.querySelector('[data-i18n="copyPassword"]').textContent === 'Geheimnis kopieren',
           'The character-count label or removed mapping preview is incorrect');
-        const primaryButtons = ['#prepareBundleActions button', '#generateSecretButton', '#prepareCiphertextActions button', '#sendCiphertextActions button'].map((selector) =>
+        const primaryButtons = ['#lockPublicKeyButton', '#generateSecretButton', '#lockCiphertextButton', '#computeSharedSecretButton'].map((selector) =>
           [...app.document.querySelectorAll(selector)]);
         assert(primaryButtons.every((buttons) => buttons.length === 1) &&
           primaryButtons[0][0].id === 'lockPublicKeyButton' &&
           primaryButtons[1][0].id === 'generateSecretButton' &&
           primaryButtons[2][0].id === 'lockCiphertextButton' &&
-          primaryButtons[3][0].dataset.i18n === 'bundleSent',
+          primaryButtons[3][0].dataset.i18n === 'retrySharedSecret',
           'Step actions do not have the expected primary styling');
         const stepResets = [1, 2].map((step) =>
           app.document.querySelector(`#step-${step} [data-reset-step]`));
@@ -496,7 +510,7 @@
         rejects(encodeBytes(raw.slice(0, -1)), 'invalidBundleFormat');
         rejects(encodeBytes(new Uint8Array([...raw, 0])), 'invalidBundleFormat');
         const counters = [...app.document.querySelectorAll('[data-character-count-for]')];
-        assert(counters.length === 9 && counters.every((item) =>
+        assert(counters.length === 7 && counters.every((item) =>
           item.parentElement.previousElementSibling?.id === item.dataset.characterCountFor &&
           (item.dataset.characterCountFor === 'secretPreview' || item.parentElement.querySelector('button')) &&
           app.getComputedStyle(item.parentElement).display === 'flex' &&
@@ -508,9 +522,11 @@
         app.setLanguage('en');
         checkMappingOptions('.', 'bits/char');
         assert(shareHeading.textContent === 'Share exchange options' &&
-          app.document.querySelector('#prepareBundleActions h2').textContent === 'Lock public bundle' &&
-          app.document.querySelector('#prepareCiphertextActions h2').textContent === 'Lock partial secret' &&
-          app.document.querySelector('#sendCiphertextActions h2').textContent === 'Send partial secret' &&
+          bundleHeading.textContent === 'Automatic generation' &&
+          bundleLabel.textContent === 'Your public bundle' &&
+          partnerBundleLabel.textContent === "Partner's public bundle" &&
+          app.document.querySelector('[data-i18n="prepareCiphertext"]').textContent === 'Lock partial secret' &&
+          app.document.getElementById('computeSharedSecretButton').textContent === 'Retry calculation' &&
           visibleSteps[1].querySelector('.step-title').textContent === '2. Prepare key exchange' &&
           visibleSteps[2].querySelector('.step-title').textContent === '3. Create the shared secret',
           'Step titles or in-step action headings were not translated');
@@ -551,11 +567,13 @@
 
         const keyCopyButtons = [...app.document.querySelectorAll('#step-1 [data-copy-when-fixed]')];
         const ciphertextCopyButton = app.document.getElementById('copyCiphertextButton');
-        assert(keyCopyButtons.length === 4 && keyCopyButtons.every((button) =>
-          button.hidden && app.getComputedStyle(button).display === 'none') &&
-          ciphertextCopyButton.hidden && app.getComputedStyle(ciphertextCopyButton).display === 'none',
-          'Copies of continuously generated values were visible before fixing');
-        const feedbackButton = app.document.querySelector('#myPublicBundleStep2Out + .output-actions button');
+        const publicBundleCopyButton = app.document.getElementById('copyPublicBundleButton');
+        assert(keyCopyButtons.length === 3 && keyCopyButtons.every((button) =>
+          !button.hidden && button.disabled) &&
+          !publicBundleCopyButton.hidden && publicBundleCopyButton.disabled &&
+          !ciphertextCopyButton.hidden && ciphertextCopyButton.disabled,
+          'Copies of continuously generated values were unavailable or enabled before fixing');
+        const feedbackButton = publicBundleCopyButton;
         const normalLabel = feedbackButton.querySelector('[data-i18n="copy"]');
         const confirmation = feedbackButton.querySelector('.copy-confirmation');
         app.showCopyFeedback(feedbackButton);
@@ -577,16 +595,16 @@
           app.getComputedStyle(normalLabel).visibility === 'visible', 'Normal button label was not restored');
 
         const step1Bundle = app.document.getElementById('myPublicBundleOut');
-        const step2Bundle = app.document.getElementById('myPublicBundleStep2Out');
-        assert(step2Bundle.closest('[data-phase]').id === 'step2-content' &&
-          !step2Bundle.closest('details'), 'Step 2 bundle is not in the main content');
-        const step2Counter = app.document.querySelector('[data-character-count-for="myPublicBundleStep2Out"]');
+        const bundleCounter = app.document.querySelector('[data-character-count-for="myPublicBundleOut"]');
         const bundleInfo = app.document.getElementById('step2-info');
-        assert(step1Bundle.value && !step2Bundle.value, 'Future step received a bundle before activation');
+        assert(step1Bundle.value && !step1Bundle.closest('details') &&
+          app.document.getElementById('lockPublicKeyButton').parentElement === publicBundleCopyButton.parentElement &&
+          step1Bundle.nextElementSibling.contains(publicBundleCopyButton),
+          'The generated bundle or its actions are not in the main content');
         await app.initMyKeys(true);
-        assert(step1Bundle.value && !step2Bundle.value, 'Regeneration updated the future step');
+        assert(step1Bundle.value && publicBundleCopyButton.disabled, 'Regeneration enabled copying before locking');
         const generateButton = app.document.getElementById('generateSecretButton');
-        const copyBundleButton = app.document.querySelector('#myPublicBundleStep2Out + .output-actions button');
+        const copyBundleButton = publicBundleCopyButton;
         assert(!app.document.getElementById('sendBundleActions') &&
           generateButton.textContent === 'Generate secret' && copyBundleButton.textContent.includes('Copy'),
           'The removed send confirmation or generate action is incorrect');
@@ -760,29 +778,42 @@
           copy = async (value) => { copied = value; };
           await app.copyOptionsLink(optionsButton);
 
-          app.lockPublicKey();
+          const layoutFrame = document.getElementById('app');
+          const bundleGap = () => app.document.getElementById('step3-content').getBoundingClientRect().top -
+            app.document.getElementById('publicBundleDraft').getBoundingClientRect().bottom;
+          layoutFrame.hidden = false;
+          try {
+            const beforeLock = bundleGap();
+            app.lockPublicKey();
+            assert(Math.abs(bundleGap() - beforeLock) < 1,
+              'The partner bundle field shifted after fixing the public bundle');
+            app.setExplanationsVisible(true);
+            assert(app.document.querySelector('#step2-content .step-explanation').getBoundingClientRect().height > 0,
+              'The explanation after the fixed public bundle is not visible');
+            app.setExplanationsVisible(false);
+          } finally {
+            layoutFrame.hidden = true;
+          }
           const fixedBundle = step1Bundle.value;
-          assert(step2Bundle.value === fixedBundle &&
-            app.document.getElementById('step-1').classList.contains('active') &&
+          assert(app.document.getElementById('step-1').classList.contains('active') &&
             stepAccentIs(1, 2) &&
-            app.document.getElementById('publicBundleDraft').hidden &&
-            app.document.getElementById('prepareBundleActions').hidden &&
+            !app.document.getElementById('publicBundleDraft').hidden &&
+            app.document.getElementById('lockPublicKeyButton').disabled &&
             bundleInfo.textContent.includes('Send') &&
             !copyBundleButton.matches(':disabled') && generateButton.disabled &&
-            keyCopyButtons.every((button) => !button.hidden && app.getComputedStyle(button).display !== 'none'),
-            'Locking did not advance and reveal the fixed key copy buttons');
+            keyCopyButtons.every((button) => !button.hidden && !button.disabled),
+            'Locking did not retain the field and enable its copy buttons');
           const completedStep = app.document.getElementById('step-1');
           assert(app.getComputedStyle(completedStep).backgroundColor === 'rgb(255, 255, 255)' &&
             app.getComputedStyle(completedStep).backgroundColor ===
             app.getComputedStyle(completedStep.querySelector('.step-header')).backgroundColor,
             'Completed step header and content do not have a white background');
           await app.initMyKeys(true);
-          assert(step1Bundle.value === fixedBundle && step2Bundle.value === fixedBundle,
-            'Fixed bundle changed after step 2 activation');
+          assert(step1Bundle.value === fixedBundle, 'Fixed bundle changed after step 2 activation');
 
           copy = async () => { throw new Error('Clipboard denied'); };
-          await app.copyText('myPublicBundleStep2Out', copyBundleButton);
-          assert(app.document.getElementById('copy-error-myPublicBundleStep2Out').classList.contains('error') &&
+          await app.copyText('myPublicBundleOut', copyBundleButton);
+          assert(app.document.getElementById('copy-error-myPublicBundleOut').classList.contains('error') &&
             stepAccentIs(1, 0),
             'Clipboard failure was not displayed');
           copy = async (value) => { copied = value; };
@@ -806,31 +837,35 @@
             peerDraft.value === 'draft', 'Repeating a completed action moved back or lost partner input');
 
           app.resetFromStep(1);
-          assert(keyCopyButtons.every((button) => button.hidden &&
-            app.getComputedStyle(button).display === 'none'),
-            'Resetting the keys did not hide the copy buttons');
+          assert(keyCopyButtons.every((button) => !button.hidden && button.disabled) &&
+            !copyBundleButton.hidden && copyBundleButton.disabled &&
+            !app.document.getElementById('lockPublicKeyButton').disabled,
+            'Resetting the keys did not restore the lock and copy states');
           app.lockPublicKey();
           let finishCopy;
           copy = () => new Promise((resolve) => { finishCopy = resolve; });
           delete feedbackButton.dataset.copyFeedback;
-          const pendingCopy = app.copyText('myPublicBundleStep2Out', feedbackButton);
+          const previousBundle = step1Bundle.value;
+          const pendingCopy = app.copyText('myPublicBundleOut', feedbackButton);
           app.resetFromStep(1);
           finishCopy();
           await pendingCopy;
-          assert(!feedbackButton.hasAttribute('data-copy-feedback') && !step2Bundle.value,
+          assert(!feedbackButton.hasAttribute('data-copy-feedback') &&
+            step1Bundle.value && step1Bundle.value !== previousBundle && feedbackButton.disabled,
             'A pending copy updated the interface after reset');
           app.lockPublicKey();
         } finally {
           if (clipboardDescriptor) Object.defineProperty(app.navigator, 'clipboard', clipboardDescriptor);
           else delete app.navigator.clipboard;
         }
-        assert(step2Bundle.value === step1Bundle.value && step2Counter.textContent === '2176 characters',
-          'Step 2 did not receive the current bundle and count on activation');
+        assert(step1Bundle.value && bundleCounter.textContent === '2176 characters',
+          'The fixed bundle or its count is missing');
+        const retainedFixedBundle = step1Bundle.value;
         app.goToStep(4);
         app.resetFromStep(3);
-        assert(step2Bundle.value === step1Bundle.value, 'Resetting to step 3 lost the bundle');
+        assert(step1Bundle.value === retainedFixedBundle, 'Resetting to step 3 lost the bundle');
         app.resetFromStep(2);
-        assert(step2Bundle.value === step1Bundle.value &&
+        assert(step1Bundle.value === retainedFixedBundle &&
           app.document.getElementById('step-1').classList.contains('active') &&
           !app.document.getElementById('peerPublicBundleIn').value,
           'Resetting to step 2 did not retain the fixed bundle or clear the following step');
@@ -838,11 +873,12 @@
         app.document.getElementById('sasFingerprint').textContent = 'old fingerprint';
         app.resetFromStep(1);
         assert(step1Bundle.value && futureTextareas().every((field) => !field.value) &&
-          step2Counter.textContent === '0 characters' &&
+          bundleCounter.textContent === '2176 characters' &&
           app.document.getElementById('sasFingerprint').textContent === '____-____',
           'Resetting to step 1 did not clear future steps');
         app.lockPublicKey();
-        assert(step2Bundle.value === step1Bundle.value, 'Step 2 did not receive the regenerated bundle');
+        assert(!copyBundleButton.disabled && app.document.getElementById('lockPublicKeyButton').disabled,
+          'The regenerated bundle was not locked');
 
         const peerInput = app.document.getElementById('peerPublicBundleIn');
         const step2Hint = app.document.getElementById('step3-hint-box');
@@ -914,46 +950,63 @@
             !step2Hint.classList.contains('error') && step2Info.hidden &&
             !app.document.getElementById('lockCiphertextButton').disabled && stepAccentIs(2, 2) &&
             app.document.getElementById('step-1').classList.contains('completed') &&
-            ciphertextCopyButton.hidden && app.getComputedStyle(ciphertextCopyButton).display === 'none',
+            !ciphertextCopyButton.hidden && ciphertextCopyButton.disabled,
             `The generate action did not lock input and start generation (calls: ${processCalls})`);
+          const peerCiphertext = app.document.getElementById('peerCiphertextIn');
+          const computeButton = app.document.getElementById('computeSharedSecretButton');
+          assert(!peerCiphertext.matches(':disabled') && !peerCiphertext.readOnly &&
+            computeButton.hidden && computeButton.disabled &&
+            !app.document.getElementById('sendCiphertextActions'),
+            'The partner input or shared-secret action was unavailable in step 3');
           const beforeLockedInput = processCalls;
           peerInput.dispatchEvent(new app.Event('input', { bubbles: true }));
           assert(processCalls === beforeLockedInput, 'Locked input was processed more than once');
-          app.lockCiphertext();
+          const layoutFrame = document.getElementById('app');
+          const ciphertextGap = () => app.document.getElementById('peerCiphertext-content').getBoundingClientRect().top -
+            app.document.getElementById('ciphertextDraft').getBoundingClientRect().bottom;
+          layoutFrame.hidden = false;
+          try {
+            const beforeLock = ciphertextGap();
+            app.lockCiphertext();
+            assert(Math.abs(ciphertextGap() - beforeLock) < 1,
+              'The partner ciphertext field shifted after fixing the ciphertext');
+            app.setExplanationsVisible(true);
+            assert(app.document.querySelector('#step4-content .step-explanation').getBoundingClientRect().height > 0,
+              'The explanation after the fixed ciphertext is not visible');
+            app.setExplanationsVisible(false);
+          } finally {
+            layoutFrame.hidden = true;
+          }
           assert(app.document.getElementById('step-2').classList.contains('active') &&
-            app.document.getElementById('ciphertextDraft').hidden &&
-            app.document.getElementById('prepareCiphertextActions').hidden &&
-            !app.document.getElementById('sendCiphertextActions').hidden &&
+            !app.document.getElementById('ciphertextDraft').hidden &&
+            app.document.getElementById('lockCiphertextButton').disabled &&
+            !peerCiphertext.matches(':disabled') &&
             app.document.getElementById('step4-info').textContent.includes('Sende') &&
-            !ciphertextCopyButton.hidden && app.getComputedStyle(ciphertextCopyButton).display !== 'none',
-            'The separate ciphertext action did not advance');
+            !app.document.querySelector('#step4-info strong') &&
+            !ciphertextCopyButton.hidden && !ciphertextCopyButton.disabled,
+            'Locking did not retain the partial secret and enable copying');
           const fixedCiphertext = app.document.getElementById('myCiphertextOut').value;
-          const sendCiphertext = app.document.getElementById('myCiphertextStep4Out');
-          const copyCiphertext = app.document.querySelector('#myCiphertextStep4Out + .output-actions button');
-          assert(fixedCiphertext && sendCiphertext.value === fixedCiphertext &&
-            app.document.querySelectorAll('#sendCiphertextActions button.btn:not(.ghost)').length === 1,
-            'The send step did not receive the fixed value or has extra actions');
+          const sendCiphertext = app.document.getElementById('myCiphertextOut');
+          assert(fixedCiphertext &&
+            app.document.getElementById('lockCiphertextButton').parentElement === ciphertextCopyButton.parentElement &&
+            sendCiphertext.nextElementSibling.contains(ciphertextCopyButton),
+            'The partial-secret actions are not below the generated value');
           Object.defineProperty(app.navigator, 'clipboard', {
             configurable: true,
             value: { writeText: async (value) => { copied = value; } },
           });
           try {
-            await app.copyText('myCiphertextStep4Out', copyCiphertext);
+            await app.copyText('myCiphertextOut', ciphertextCopyButton);
             assert(copied === fixedCiphertext && app.document.getElementById('step-2').classList.contains('active'),
               'Copying the fixed value changed steps or copied the wrong value');
           } finally {
             if (clipboardDescriptor) Object.defineProperty(app.navigator, 'clipboard', clipboardDescriptor);
             else delete app.navigator.clipboard;
           }
-          app.confirmCiphertextSent();
-          const peerCiphertext = app.document.getElementById('peerCiphertextIn');
           peerCiphertext.value = 'draft';
-          app.confirmCiphertextSent();
           app.lockCiphertext();
           assert(app.document.getElementById('step-2').classList.contains('active') &&
-            peerCiphertext.value === 'draft' &&
-            app.document.getElementById('sendCiphertextActions').hidden &&
-            app.document.getElementById('step5-info').textContent.includes('Warte'),
+            peerCiphertext.value === 'draft' && !peerCiphertext.matches(':disabled'),
             'Repeating a completed action moved back or lost partner input');
           app.resetFromStep(4);
           assert(app.document.getElementById('step-2').classList.contains('active') &&
@@ -964,11 +1017,10 @@
         }
         app.resetFromStep(3);
         assert(!peerInput.value && !peerInput.readOnly && !peerInput.hasAttribute('aria-invalid') &&
-          !step2Hint.classList.contains('error') && ciphertextCopyButton.hidden &&
-          app.getComputedStyle(ciphertextCopyButton).display === 'none' &&
+          !step2Hint.classList.contains('error') && !ciphertextCopyButton.hidden && ciphertextCopyButton.disabled &&
           !peerInput.matches(':disabled') && stepControls(4).every((control) => control.matches(':disabled')) &&
           stepControls(5).every((control) => control.matches(':disabled')) &&
-          !app.document.getElementById('myCiphertextStep4Out').value,
+          !app.document.getElementById('myCiphertextOut').value,
           'Reset did not clear the input error state and send output');
         let finishGeneration;
         app.regenerateCiphertext = () => new Promise((resolve) => { finishGeneration = resolve; });
@@ -1043,7 +1095,6 @@
             frame.style.width = '1200px';
             layoutSteps.forEach((step) => step.setAttribute('data-expanded', 'true'));
             layoutFields.forEach((field) => {
-              field.rows = 1;
               field.value = 'f'.repeat(64);
             });
             const oneLineHeight = (field) => {
@@ -1150,8 +1201,8 @@
         assertGeneratedCiphertext(app.eval('appState.keys.pq.sk'), 'Own public bundle');
         const ownCiphertext = app.document.getElementById('myCiphertextOut').value;
         app.lockCiphertext();
-        app.confirmCiphertextSent();
         const peerCiphertextInput = app.document.getElementById('peerCiphertextIn');
+        const computeButton = app.document.getElementById('computeSharedSecretButton');
         const resultHint = app.document.getElementById('step5-hint-box');
         const enterPeerCiphertext = (target, value) => {
           const field = target.document.getElementById('peerCiphertextIn');
@@ -1160,7 +1211,7 @@
         };
         enterPeerCiphertext(app, '!');
         assert(peerCiphertextInput.getAttribute('aria-invalid') === 'true' &&
-          !peerCiphertextInput.readOnly && resultHint.classList.contains('error') &&
+          !peerCiphertextInput.readOnly && computeButton.disabled && resultHint.classList.contains('error') &&
           app.getComputedStyle(peerCiphertextInput).borderTopColor === 'rgb(211, 47, 47)' &&
           stepAccentIs(2, 0),
           'Invalid Base64 did not show an editable input and error');
@@ -1202,8 +1253,10 @@
             value: () => new Promise((resolve) => { finishDigest = resolve; }),
           });
           enterPeerCiphertext(app, ownCiphertext);
-          assert(!peerCiphertextInput.readOnly && !peerCiphertextInput.hasAttribute('aria-invalid'),
-            'The input was locked before calculation completed');
+          assert(!peerCiphertextInput.readOnly && !peerCiphertextInput.hasAttribute('aria-invalid') &&
+            computeButton.hidden && computeButton.disabled && finishDigest &&
+            !app.document.getElementById('finalPasswordOut').value,
+            'Valid input did not start calculation automatically');
           enterPeerCiphertext(app, '!');
           finishDigest(new Uint8Array(64).buffer);
           await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1213,7 +1266,7 @@
             'A stale calculation overwrote a newer invalid input');
 
           enterPeerCiphertext(app, ownCiphertext);
-          app.resetFromStep(5);
+          app.resetFromStep(4);
           finishDigest(new Uint8Array(64).buffer);
           await new Promise((resolve) => setTimeout(resolve, 0));
           assert(!peerCiphertextInput.value && !peerCiphertextInput.readOnly &&
@@ -1229,7 +1282,7 @@
           });
           enterPeerCiphertext(app, ownCiphertext);
           await waitFor(() => !!finishSASDigest, 'SAS digest did not start');
-          app.resetFromStep(5);
+          app.resetFromStep(4);
           finishSASDigest(new Uint8Array(32).buffer);
           await new Promise((resolve) => setTimeout(resolve, 0));
           assert(!peerCiphertextInput.value && !peerCiphertextInput.readOnly &&
@@ -1248,23 +1301,30 @@
           enterPeerCiphertext(app, ownCiphertext);
           await waitFor(() => resultHint.classList.contains('error'),
             'SAS digest failure was not displayed');
-          assert(!peerCiphertextInput.readOnly && !app.document.getElementById('finalPasswordOut').value,
-            'A failed SAS digest locked the input or produced a result');
+          assert(!peerCiphertextInput.readOnly && !computeButton.hidden && !computeButton.disabled &&
+            !app.document.getElementById('finalPasswordOut').value,
+            'A failed SAS digest locked the input, prevented a retry or produced a result');
 
           Object.defineProperty(subtle, 'digest', {
             configurable: true,
             value: async () => { throw new Error('Digest failed'); },
           });
-          enterPeerCiphertext(app, ownCiphertext);
+          computeButton.click();
           await waitFor(() => resultHint.classList.contains('error'),
             'Calculation failure was not displayed');
-          assert(!peerCiphertextInput.readOnly && !app.document.getElementById('finalPasswordOut').value,
-            'A failed calculation locked the input or produced a result');
+          assert(!peerCiphertextInput.readOnly && !computeButton.hidden && !computeButton.disabled &&
+            !app.document.getElementById('finalPasswordOut').value,
+            'A failed calculation locked the input, prevented a retry or produced a result');
         } finally {
           if (digestDescriptor) Object.defineProperty(subtle, 'digest', digestDescriptor);
           else delete subtle.digest;
         }
-        app.resetFromStep(5);
+        computeButton.click();
+        await waitFor(() => !!app.document.getElementById('finalPasswordOut').value,
+          'Retry did not calculate the secret after the error was resolved');
+        assert(peerCiphertextInput.readOnly && computeButton.hidden,
+          'A successful retry did not lock input and hide the retry action');
+        app.resetFromStep(4);
         enterPeerCiphertext(app, `  ${ownCiphertext.slice(0, 40)}\n${ownCiphertext.slice(40)}  `);
         await waitFor(() => !!app.document.getElementById('finalPasswordOut').value,
           'Self-exchange did not automatically produce a password');
@@ -1322,6 +1382,24 @@
           else delete app.navigator.clipboard;
         }
 
+        let finishRegeneration;
+        app.regenerateCiphertext = () => new Promise((resolve) => {
+          finishRegeneration = async () => resolve(await generateForValidInput());
+        });
+        try {
+          const pendingReset = app.resetCiphertextStep();
+          enterPeerCiphertext(app, ownCiphertext);
+          assert(!peerCiphertextInput.readOnly && computeButton.hidden && computeButton.disabled &&
+            !passwordOutput.value, 'Input was calculated before the local partial secret was ready');
+          await finishRegeneration();
+          await pendingReset;
+          await waitFor(() => !!passwordOutput.value, 'Valid input was not calculated after regeneration');
+          assert(peerCiphertextInput.readOnly && computeButton.hidden,
+            'Calculation after regeneration did not finish normally');
+        } finally {
+          app.regenerateCiphertext = generateForValidInput;
+        }
+
         app.resetFromStep(3);
         const pool = new api.EntropyPool();
         const peerPq = api.PostQuantumKEM.keygen(pool);
@@ -1361,21 +1439,24 @@
             await Promise.all([app.generateSecret(), partner.generateSecret()]);
             assert(peerInput.readOnly && partnerInput.readOnly, 'Partners could not process their bundles');
             app.lockCiphertext();
-            partner.lockCiphertext();
             const myCiphertext = app.document.getElementById('myCiphertextOut').value;
+            enterPeerCiphertext(partner, myCiphertext);
+            const partnerCompute = partner.document.getElementById('computeSharedSecretButton');
+            assert(partnerCompute.hidden && partnerCompute.disabled &&
+              partner.eval('appState.locks.ciphertextLocked'),
+              'Partner input before locking did not automatically start calculation');
+            await waitFor(() => !!partner.document.getElementById('finalPasswordOut').value,
+              'Partner did not calculate a password');
             const partnerCiphertext = partner.document.getElementById('myCiphertextOut').value;
-            assert(app.document.getElementById('myCiphertextStep4Out').value === myCiphertext &&
-              partner.document.getElementById('myCiphertextStep4Out').value === partnerCiphertext,
-              'Partners did not receive their fixed values in the send step');
-            app.confirmCiphertextSent();
-            partner.confirmCiphertextSent();
+            assert(app.document.getElementById('myCiphertextOut').value === myCiphertext &&
+              partnerCiphertext && partner.eval('appState.locks.ciphertextLocked'),
+              'Calculating did not lock the partial secret for sending');
             assert(!identicalBundles || myCiphertext !== partnerCiphertext,
               'Identical-bundle test did not generate distinct ciphertexts');
             enterPeerCiphertext(app, partnerCiphertext);
-            enterPeerCiphertext(partner, myCiphertext);
             await waitFor(() => !!app.document.getElementById('finalPasswordOut').value &&
               !!partner.document.getElementById('finalPasswordOut').value,
-              'Partners did not automatically calculate passwords');
+              'Partners did not calculate passwords');
             const password = app.document.getElementById('finalPasswordOut').value;
             const fingerprint = app.document.getElementById('sasFingerprint').textContent;
             assert(password && password === partner.document.getElementById('finalPasswordOut').value,
@@ -1444,7 +1525,8 @@
             !app.document.getElementById('finalPasswordOut').value && sasSection.hidden &&
             app.document.getElementById('step4-content').hidden &&
             app.document.getElementById('step5-content').hidden &&
-            !app.document.getElementById('prepareCiphertextActions').hidden,
+            !app.document.getElementById('ciphertextDraft').hidden && ciphertextCopyButton.disabled &&
+            !app.document.getElementById('lockCiphertextButton').disabled,
             'Resetting the last visible step did not preserve the bundles and clear the result');
           const encapsulate = api.PostQuantumKEM.encapsulate;
           try {

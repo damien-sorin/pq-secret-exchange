@@ -18,13 +18,14 @@ function initializeControls(inputActions, selectActions, copyAction, resetAction
   };
 
   document.querySelectorAll('[data-control]').forEach((container) => {
-    const { control, fieldId, label, labelText, rows } = container.dataset;
+    const { control, fieldId, label, labelText, rows, lengthKind, meta, metaText } = container.dataset;
     if (control === 'actions') {
       initializeActionsControl(container);
       return;
     }
     const template = templates[control];
-    if (!template || !fieldId || (!label && !labelText) || !/^[1-9]\d*$/.test(rows || '')) {
+    if (!template || !fieldId || (!label && !labelText) || !/^[1-9]\d*$/.test(rows || '') ||
+        !['base64', 'secret'].includes(lengthKind) || (!meta && !metaText && lengthKind !== 'secret')) {
       throw new Error(`Invalid control configuration: ${fieldId || control}`);
     }
 
@@ -33,11 +34,19 @@ function initializeControls(inputActions, selectActions, copyAction, resetAction
     const fieldLabel = content.querySelector('label');
     field.id = fieldId;
     field.rows = Number(rows);
+    field.dataset.lengthKind = lengthKind;
     fieldLabel.htmlFor = fieldId;
-    const labelTarget = fieldLabel.querySelector('strong') || fieldLabel;
+    const labelTarget = fieldLabel.querySelector('strong, [data-control-label]') ||
+      fieldLabel.querySelector('.field-label-text');
     if (label) labelTarget.dataset.i18n = label;
     else labelTarget.textContent = labelText;
-
+    const description = content.querySelector('.field-description');
+    if (lengthKind === 'secret') description.dataset.secretDescriptionFor = fieldId;
+    else if (meta) description.dataset.i18n = meta;
+    else description.textContent = metaText;
+    const counter = content.querySelector('.output-count');
+    counter.dataset.characterCountFor = fieldId;
+    counter.dataset.i18nTitle = lengthKind === 'secret' ? 'encodingCapacityDescription' : 'decodedLengthDescription';
     if (control === 'input') {
       const { error, inputAction } = container.dataset;
       if (!error || !Object.hasOwn(inputActions, inputAction)) {
@@ -47,16 +56,10 @@ function initializeControls(inputActions, selectActions, copyAction, resetAction
       field.addEventListener('input', inputActions[inputAction]);
     } else {
       field.readOnly = true;
-      content.querySelector('.output-count').dataset.characterCountFor = fieldId;
       if (control === 'preview') {
         field.addEventListener('copy', (event) => event.preventDefault());
       } else {
-        const { meta, metaText, statusId, copy, copyId, copyLabel } = container.dataset;
-        const metaElement = content.querySelector('.label-row > .sub');
-        if (meta) metaElement.dataset.i18n = meta;
-        else if (metaText) metaElement.textContent = metaText;
-        else if (statusId) metaElement.id = statusId;
-        else metaElement.remove();
+        const { copy, copyId, copyLabel } = container.dataset;
         if (!['always', 'fixed', 'conditional'].includes(copy)) {
           throw new Error(`Invalid copy configuration: ${fieldId}`);
         }

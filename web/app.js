@@ -64,94 +64,20 @@ let peerBundleGenerating = false;
 let peerCiphertextAttempt = 0;
 let validatedPeerCiphertextValue = null;
 let peerCiphertextComputing = false;
+let optionsLinkSharing = false;
 let initialOptions;
+let lengthManuallyChosen = false;
 
 // ============================================================================
 // 2. STEP MANAGEMENT
 // ============================================================================
 
-const NOTICE_ORDER = ['error', 'warning', 'info'];
 const HINT_FIELDS = {
   hintWaitKey: ['peerPublicBundleIn'],
   peerBundleFormatValid: ['peerPublicBundleIn'],
   hintWaitCiphertext: ['peerCiphertextIn'],
   peerCiphertextFormatValid: ['peerCiphertextIn'],
 };
-
-function initializeNotices() {
-  const template = getElement('notice-group-template');
-  document.querySelectorAll('.notice-stack').forEach((stack) => {
-    const messages = [...stack.children];
-    if (messages.some((message) => !message.id || !NOTICE_ORDER.includes(message.dataset.notice))) {
-      throw new Error('Invalid notice configuration');
-    }
-    NOTICE_ORDER.forEach((kind) => {
-      const group = template.content.firstElementChild.cloneNode(true);
-      group.classList.add(kind);
-      group.dataset.noticeGroup = kind;
-      group.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-      group.querySelector('.notice-items').append(...messages.filter((message) => message.dataset.notice === kind));
-      stack.append(group);
-    });
-  });
-  refreshNotices();
-}
-
-function refreshNotices() {
-  document.querySelectorAll('[data-notice-group]').forEach((group) => {
-    const count = [...group.querySelector('.notice-items').children].filter((message) => !message.hidden).length;
-    const hidden = count === 0;
-    if (group.hidden !== hidden) group.hidden = hidden;
-    const heading = group.querySelector('.notice-heading');
-    const title = t(`notice${group.dataset.noticeGroup[0].toUpperCase()}${group.dataset.noticeGroup.slice(1)}${count === 1 ? 'One' : 'Many'}`);
-    if (heading.textContent !== title) heading.textContent = title;
-  });
-  document.querySelectorAll('.step-item').forEach((step) => {
-    step.classList.toggle('has-error', !!step.querySelector('[data-notice-group="error"]:not([hidden])'));
-  });
-
-  const notices = [...document.querySelectorAll('.notice-items > [data-notice]')];
-  const noticeIds = new Set(notices.map((notice) => notice.id));
-  document.querySelectorAll('input[id], textarea[id], select[id]').forEach((field) => {
-    const related = notices.filter((notice) => !notice.hidden &&
-      (notice.dataset.noticeFields || '').split(' ').includes(field.id));
-    const level = NOTICE_ORDER.find((kind) => related.some((notice) => notice.dataset.notice === kind));
-    if (level && field.dataset.noticeLevel !== level) field.dataset.noticeLevel = level;
-    else if (!level) delete field.dataset.noticeLevel;
-    if (level === 'error') {
-      if (field.getAttribute('aria-invalid') !== 'true') field.setAttribute('aria-invalid', 'true');
-      field.dataset.noticeInvalid = 'true';
-    } else if (field.dataset.noticeInvalid) {
-      field.removeAttribute('aria-invalid');
-      delete field.dataset.noticeInvalid;
-    }
-    const descriptions = (field.getAttribute('aria-describedby') || '').split(/\s+/)
-      .filter((id) => id && !noticeIds.has(id));
-    descriptions.push(...related.map((notice) => notice.id));
-    if (descriptions.length) {
-      const description = descriptions.join(' ');
-      if (field.getAttribute('aria-describedby') !== description) field.setAttribute('aria-describedby', description);
-    } else {
-      field.removeAttribute('aria-describedby');
-    }
-  });
-}
-
-function setNoticeVisible(id, visible, fieldIds = []) {
-  const notice = getElement(id);
-  if (!notice || !NOTICE_ORDER.includes(notice.dataset.notice) ||
-      !notice.closest(`[data-notice-group="${notice.dataset.notice}"]`)) {
-    throw new Error(`Unknown notice: ${id}`);
-  }
-  if (visible && fieldIds.some((fieldId) => !getElement(fieldId)?.matches('input, textarea, select'))) {
-    throw new Error(`Invalid notice field: ${id}`);
-  }
-  const fields = visible ? fieldIds.join(' ') : '';
-  if (notice.hidden === !visible && (notice.dataset.noticeFields || '') === fields) return;
-  notice.hidden = !visible;
-  notice.dataset.noticeFields = fields;
-  refreshNotices();
-}
 
 function setExplanationsVisible(visible) {
   document.querySelectorAll('.step-explanation').forEach((el) => {
@@ -177,10 +103,15 @@ function setLanguage(selectedLanguage) {
   document.querySelectorAll('[data-i18n-title]').forEach((el) => {
     el.title = t(el.dataset.i18nTitle);
   });
+  document.querySelectorAll('.field-heading label').forEach((label) => {
+    label.title = label.querySelector('.field-label-text').textContent;
+  });
   updateKeyStatusUI();
-  updateCiphertextStatusUI();
+  updateCiphertextActionUI();
   updateEntropyUI();
   updateOutputCounts();
+  updateFieldDescriptions();
+  updateCharacterCountBounds();
   const pad = getElement('entropyPad');
   pad.textContent = pad.dataset.collected
     ? t('entropyCollected', { count: entropyPool.getEventCount() })
@@ -188,6 +119,7 @@ function setLanguage(selectedLanguage) {
   localizedErrors.forEach((error, id) => renderErrorBox(id));
   STEPS.forEach((step) => updateHintUI(step.id));
   refreshNotices();
+  updateOptionsShareUI();
 }
 
 function updateHintUI(stepId) {
@@ -195,6 +127,8 @@ function updateHintUI(stepId) {
   if (!hintBox) return;
   const hint = appState.hints.get(stepId);
   const text = hint ? t(hint) : '';
+  if (hint) setNoticeKey(hintBox, hint);
+  else delete hintBox.dataset.noticeKey;
   if (hintBox.innerHTML !== text) hintBox.innerHTML = text;
   setNoticeVisible(hintBox.id, !!hint, HINT_FIELDS[hint] || []);
 }
@@ -305,7 +239,6 @@ function updateStepUI() {
   updatePeerBundleActionUI();
   updatePeerCiphertextActionUI();
   getElement('optionsFields').disabled = appState.completed.has(0);
-  if (appState.completed.has(0)) getElement('previewLive').hidden = true;
 }
 
 async function resetCiphertextStep() {
@@ -323,7 +256,7 @@ async function resetCiphertextStep() {
   appState.secrets.classical = null;
   clearElementById('myCiphertextOut');
   hideErrorBox('ciphertext-hint-box');
-  updateCiphertextStatusUI();
+  updateCiphertextActionUI();
   goToStep(3);
   await regenerateCiphertext();
   if (appState.ciphertextReady && validatedPeerCiphertextValue === getValue('peerCiphertextIn')) {
@@ -361,7 +294,6 @@ function resetFromStep(fromStep) {
   if (fromStep === 0) {
     if (initialOptions.invalidLink) {
       clearElementById('secretPreview');
-      getElement('previewLive').hidden = true;
       showErrorBox('options-hint', localizedError('invalidOptionsLink'), ['alphabetSelect']);
     } else {
       updateFormatOptions();
@@ -391,8 +323,11 @@ function resetStepContent(stepNum) {
     case 0:
       hideErrorBox('options-hint');
       hideErrorBox('options-copy-hint');
+      hideErrorBox('options-share-hint');
       getElement('alphabetSelect').value = initialOptions.mapping;
       getElement('maxLength').value = initialOptions.length;
+      lengthManuallyChosen = initialOptions.lengthManuallyChosen;
+      updateCharacterCountBounds();
       break;
 
     case 1:
@@ -430,12 +365,13 @@ function resetStepContent(stepNum) {
       if (peerBundleInput) {
         peerBundleInput.readOnly = false;
         peerBundleInput.value = '';
+        updateOutputCount(peerBundleInput.id);
         peerBundleInput.removeAttribute('aria-invalid');
       }
       hideErrorBox('step3-hint-box');
       hideErrorBox('ciphertext-hint-box');
       
-      updateCiphertextStatusUI();
+      updateCiphertextActionUI();
       break;
       
     case 4:
@@ -452,6 +388,7 @@ function resetStepContent(stepNum) {
       validatedPeerCiphertextValue = null;
       peerCiphertextComputing = false;
       peerCiphertextInput.value = '';
+      updateOutputCount(peerCiphertextInput.id);
       peerCiphertextInput.readOnly = false;
       peerCiphertextInput.removeAttribute('aria-invalid');
       clearElementById('finalPasswordOut');
@@ -650,6 +587,7 @@ function validatePeerBundle() {
  */
 function processPeerBundle() {
   const field = getElement('peerPublicBundleIn');
+  updateOutputCount(field.id);
   if (appState.currentStep < 1 || appState.currentStep > 3 || field.readOnly) return;
   peerBundleAttempt++;
   peerBundleGenerating = false;
@@ -670,7 +608,7 @@ function processPeerBundle() {
     if (appState.locks.publicKeyLocked) showStepHint(2, 'hintSendBundleValidated');
     showStepHint(3, 'peerBundleFormatValid', 2000);
   }
-  updateCiphertextStatusUI();
+  updateCiphertextActionUI();
   updatePeerBundleActionUI();
 }
 
@@ -712,14 +650,14 @@ async function generateSecret() {
       field.readOnly = false;
       hideErrorBox('ciphertext-hint-box');
       showErrorBox('step3-hint-box', localizedError('ciphertextGenerationError'));
-      updateCiphertextStatusUI();
+      updateCiphertextActionUI();
       return;
     }
 
     field.readOnly = true;
     appState.completed.add(2);
     clearStepHint(3);
-    updateCiphertextStatusUI();
+    updateCiphertextActionUI();
     goToStep(3);
   } catch (err) {
     if (attempt !== peerBundleAttempt) return;
@@ -728,7 +666,7 @@ async function generateSecret() {
     clearGeneratedCiphertextState();
     appState.locks.ciphertextLocked = false;
     showErrorBox('step3-hint-box', err);
-    updateCiphertextStatusUI();
+    updateCiphertextActionUI();
   } finally {
     if (attempt === peerBundleAttempt) {
       peerBundleGenerating = false;
@@ -765,13 +703,13 @@ async function regenerateCiphertext() {
     appState.ciphertextReady = true;
     
     console.log("✓ Ciphertext generated");
-    updateCiphertextStatusUI();
+    updateCiphertextActionUI();
     return true;
   } catch (err) {
     console.error("Error generating ciphertext:", err);
     appState.ciphertextReady = false;
     showErrorBox('ciphertext-hint-box', localizedError('ciphertextGenerationError'));
-    updateCiphertextStatusUI();
+    updateCiphertextActionUI();
     return false;
   }
 }
@@ -794,33 +732,20 @@ function lockCiphertext() {
   }
   appState.locks.ciphertextLocked = true;
   appState.completed.add(3);
-  updateCiphertextStatusUI();
+  updateCiphertextActionUI();
   updateStepUI();
   
   goToStep(4, 'hintSendCiphertext');
 }
 
 /**
- * Update ciphertext status UI
+ * Update ciphertext actions
  */
-function updateCiphertextStatusUI() {
-  const statusEl = getElement('ciphertextStatus');
-  if (!statusEl) return;
+function updateCiphertextActionUI() {
   const copyButton = getElement('copyCiphertextButton');
   copyButton.disabled = !appState.locks.ciphertextLocked || !appState.ciphertextReady;
   getElement('lockCiphertextButton').disabled = appState.locks.ciphertextLocked || !appState.ciphertextReady;
   updatePeerCiphertextActionUI();
-  
-  if (appState.locks.ciphertextLocked) {
-    statusEl.textContent = t('locked');
-    statusEl.classList.add('locked');
-  } else if (!appState.ciphertextReady && getElement('ciphertext-hint-box').classList.contains('error')) {
-    statusEl.textContent = t('ciphertextFailed');
-    statusEl.classList.remove('locked');
-  } else {
-    statusEl.textContent = t('generating');
-    statusEl.classList.remove('locked');
-  }
 }
 
 // ============================================================================
@@ -858,6 +783,7 @@ function validatePeerCiphertext() {
 
 function processPeerCiphertext() {
   const field = getElement('peerCiphertextIn');
+  updateOutputCount(field.id);
   if (appState.currentStep < 3 || !getElement('peerPublicBundleIn').readOnly || field.readOnly) return;
   peerCiphertextAttempt++;
   peerCiphertextComputing = false;
@@ -969,9 +895,7 @@ async function computeSharedSecret() {
 function displayPasswordOutput({ mapping, length }) {
   if (!appState.secrets.rawPassword) return;
 
-  const encoded = formatSharedSecret(appState.secrets.rawPassword, mapping, length);
-  
-  displayElement('finalPasswordOut', encoded);
+  displaySecret('finalPasswordOut', appState.secrets.rawPassword, mapping, length);
   updateSASFingerprint();
 }
 
@@ -1152,11 +1076,55 @@ const ALPHABETS = {
   hex: "0123456789abcdef"
 };
 
+function getDefaultCharacterCount(mapping) {
+  if (!Object.hasOwn(ALPHABETS, mapping)) throw new Error(`Unsupported character mapping: ${mapping}`);
+  const base = BigInt(ALPHABETS[mapping].length);
+  let maximum = (1n << BigInt(CryptoAPI.SHARED_SECRET_BYTES * 8)) - 1n;
+  let count = 0;
+  do {
+    count++;
+    maximum /= base;
+  } while (maximum > 0n);
+  return count;
+}
+
+function updateCharacterCountBounds() {
+  const field = getElement('maxLength');
+  const mapping = getElement('alphabetSelect').value;
+  if (Object.hasOwn(ALPHABETS, mapping)) {
+    const max = getDefaultCharacterCount(mapping);
+    field.max = String(max);
+    field.title = t('characterCountRange', { max });
+  } else {
+    field.removeAttribute('max');
+    field.title = '';
+  }
+}
+
+function updateCharacterMapping() {
+  const mapping = getElement('alphabetSelect').value;
+  if (Object.hasOwn(ALPHABETS, mapping) &&
+      (!lengthManuallyChosen || invalidFormatFields(mapping, getElement('maxLength').value).length)) {
+    getElement('maxLength').value = String(getDefaultCharacterCount(mapping));
+    lengthManuallyChosen = false;
+  }
+  updateCharacterCountBounds();
+  return updateFormatOptions();
+}
+
+function updateCharacterCount() {
+  const field = getElement('maxLength');
+  lengthManuallyChosen = true;
+  if (/^0+$/.test(field.value)) field.value = '';
+  return updateFormatOptions();
+}
+
 function invalidFormatFields(mapping, lengthText) {
   const length = Number(lengthText);
   const fields = [];
   if (!Object.hasOwn(ALPHABETS, mapping)) fields.push('alphabetSelect');
-  if (!/^\d+$/.test(lengthText) || !Number.isSafeInteger(length) || length < 0) fields.push('maxLength');
+  if (!/^[1-9]\d*$/.test(lengthText) || !Number.isSafeInteger(length) ||
+      (Object.hasOwn(ALPHABETS, mapping) && length > getDefaultCharacterCount(mapping))) fields.push('maxLength');
   return fields;
 }
 
@@ -1179,7 +1147,6 @@ function refreshOptionsPreview() {
   } catch (error) {
     if (error.translationKey !== 'invalidFormatOptions') throw error;
     clearElementById('secretPreview');
-    getElement('previewLive').hidden = true;
     if (!localizedErrors.has('options-hint')) {
       showErrorBox('options-hint', error, invalidFormatFields(getElement('alphabetSelect').value, getElement('maxLength').value));
     }
@@ -1191,18 +1158,19 @@ function refreshOptionsPreview() {
   } catch (error) {
     console.error('Error generating preview:', error);
     clearElementById('secretPreview');
-    getElement('previewLive').hidden = true;
     showErrorBox('options-hint', localizedError('previewFailed'));
     return;
   }
-  displayElement('secretPreview', formatSharedSecret(bytes, options.mapping, options.length));
-  getElement('previewLive').hidden = false;
+  displaySecret('secretPreview', bytes, options.mapping, options.length);
   if (localizedErrors.get('options-hint')?.translationKey === 'previewFailed') {
     hideErrorBox('options-hint');
   }
 }
 
 function updateFormatOptions() {
+  updateCharacterCountBounds();
+  updateFieldDescriptions();
+  updateOutputCounts();
   let options;
   try {
     options = getFormatOptions();
@@ -1211,7 +1179,6 @@ function updateFormatOptions() {
     showErrorBox('options-hint', error, invalidFormatFields(getElement('alphabetSelect').value, getElement('maxLength').value));
     if (!appState.completed.has(0)) {
       clearElementById('secretPreview');
-      getElement('previewLive').hidden = true;
     }
     clearElementById('finalPasswordOut');
     clearSASFingerprint();
@@ -1230,12 +1197,14 @@ function applyOptionsFromUrl() {
     if (params.getAll('mapping').length > 1 || params.getAll('length').length > 1) {
       throw localizedError('invalidFormatOptions');
     }
-    const options = validateFormatOptions(
-      params.has('mapping') ? params.get('mapping') : getElement('alphabetSelect').value,
-      params.has('length') ? params.get('length') : getElement('maxLength').value
-    );
+    const mapping = params.has('mapping') ? params.get('mapping') : getElement('alphabetSelect').value;
+    const length = params.has('length') ? params.get('length')
+      : Object.hasOwn(ALPHABETS, mapping) ? String(getDefaultCharacterCount(mapping)) : '';
+    const options = validateFormatOptions(mapping, length);
     getElement('alphabetSelect').value = options.mapping;
     getElement('maxLength').value = String(options.length);
+    lengthManuallyChosen = params.has('length');
+    updateCharacterCountBounds();
     return params.has('mapping') && params.has('length');
   } catch (error) {
     if (error.translationKey !== 'invalidFormatOptions') throw error;
@@ -1245,9 +1214,7 @@ function applyOptionsFromUrl() {
   }
 }
 
-async function copyOptionsLink(btn) {
-  if (!updateFormatOptions()) return;
-  const options = getFormatOptions();
+function getOptionsLink(options) {
   const url = new URL(location.href);
   url.username = '';
   url.password = '';
@@ -1255,8 +1222,51 @@ async function copyOptionsLink(btn) {
   url.hash = '';
   url.searchParams.set('mapping', options.mapping);
   url.searchParams.set('length', String(options.length));
+  return url.href;
+}
+
+function updateOptionsShareUI() {
+  const button = getElement('shareOptionsLinkButton');
+  const webLink = location.protocol === 'https:' || location.protocol === 'http:';
+  const supported = webLink && window.isSecureContext && typeof navigator.share === 'function' &&
+    (typeof navigator.canShare !== 'function' || navigator.canShare({ url: location.href }));
+  const reason = webLink ? 'sharingUnavailable' : 'sharingRequiresWebUrl';
+  setNoticeKey(getElement('options-share-unavailable'), reason);
+  getElement('options-share-unavailable').dataset.i18n = reason;
+  getElement('options-share-unavailable').textContent = t(reason);
+  button.disabled = !supported || optionsLinkSharing;
+  button.title = supported ? '' : t(reason);
+  if (supported) button.removeAttribute('aria-describedby');
+  else button.setAttribute('aria-describedby', 'options-share-unavailable');
+  setNoticeVisible('options-share-unavailable', !supported);
+  return supported;
+}
+
+async function shareOptionsLink() {
+  if (optionsLinkSharing || !updateOptionsShareUI() || !updateFormatOptions()) return;
+  const options = getFormatOptions();
+  const url = getOptionsLink(options);
+  optionsLinkSharing = true;
+  updateOptionsShareUI();
+  hideErrorBox('options-share-hint');
   try {
-    await navigator.clipboard.writeText(url.href);
+    await navigator.share({ url });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return;
+    console.error('Error sharing options link:', error);
+    showErrorBox('options-share-hint', localizedError('sharingFailed'));
+  } finally {
+    optionsLinkSharing = false;
+    updateOptionsShareUI();
+  }
+}
+
+async function copyOptionsLink(btn) {
+  if (!updateFormatOptions()) return;
+  const options = getFormatOptions();
+  const url = getOptionsLink(options);
+  try {
+    await navigator.clipboard.writeText(url);
   } catch (error) {
     console.error('Error copying options link:', error);
     showErrorBox('options-copy-hint', localizedError('clipboardFailed'));
@@ -1272,9 +1282,13 @@ async function copyOptionsLink(btn) {
   showCopyFeedback(btn);
 }
 
-function formatSharedSecret(bytes, format, maxLength = 0) {
+function formatSharedSecret(bytes, format, maxLength) {
   if (!Object.hasOwn(ALPHABETS, format)) {
     throw new Error(`Unsupported character mapping: ${format}`);
+  }
+  if (maxLength !== undefined && (!Number.isSafeInteger(maxLength) || maxLength < 1 ||
+      maxLength > getDefaultCharacterCount(format))) {
+    throw localizedError('invalidFormatOptions');
   }
 
   let encoded;
@@ -1298,7 +1312,7 @@ function formatSharedSecret(bytes, format, maxLength = 0) {
     }
   }
 
-  if (maxLength > 0 && maxLength < encoded.length) {
+  if (maxLength !== undefined && maxLength < encoded.length) {
     // The leading digits of a base-X number can have a smaller range.
     return format === 'hex' || format === 'base64url'
       ? encoded.slice(0, maxLength)
@@ -1327,13 +1341,73 @@ function getValue(id) {
   return el ? (el.value || el.textContent || '') : '';
 }
 
+function displaySecret(id, bytes, mapping, length) {
+  const full = formatSharedSecret(bytes, mapping);
+  const encoded = formatSharedSecret(bytes, mapping, length);
+  const field = getElement(id);
+  if (encoded === full) field.dataset.encodedBits = String(bytes.length * 8);
+  else delete field.dataset.encodedBits;
+  displayElement(id, encoded);
+}
+
 function updateOutputCount(id) {
   const counter = document.querySelector(`[data-character-count-for="${id}"]`);
   const el = getElement(id);
   if (counter && el) {
+    counter.dataset.i18nTitle = el.dataset.lengthKind === 'secret'
+      ? 'encodingCapacityDescription' : 'decodedLengthDescription';
+    counter.title = t(counter.dataset.i18nTitle);
     const count = el.value.length;
-    counter.textContent = t(count === 1 ? 'characterCountOne' : 'characterCount', { count });
+    const characters = t(count === 1 ? 'characterCountOne' : 'characterCount', { count });
+    if (el.dataset.lengthKind === 'base64') {
+      let bytes;
+      try {
+        bytes = CryptoAPI.decodeBase64(el.value.replace(/\s+/g, '')).length;
+      } catch (error) {
+        if (!(error instanceof DOMException) || error.name !== 'InvalidCharacterError') throw error;
+        counter.textContent = t('invalidBase64Length', { characters });
+        return;
+      }
+      counter.textContent = t('base64Length', {
+        characters, bytes: t(bytes === 1 ? 'byteCountOne' : 'byteCount', { count: bytes }),
+      });
+    } else if (el.dataset.lengthKind === 'secret') {
+      const mapping = getElement('alphabetSelect').value;
+      if (!Object.hasOwn(ALPHABETS, mapping)) {
+        counter.textContent = t('invalidEncodingLength', { characters });
+        return;
+      }
+      const exact = count === 0 || Object.hasOwn(el.dataset, 'encodedBits') ||
+        mapping === 'hex' || mapping === 'base64url';
+      const bits = Object.hasOwn(el.dataset, 'encodedBits')
+        ? Number(el.dataset.encodedBits)
+        : Math.min(CryptoAPI.SHARED_SECRET_BYTES * 8,
+          count * Math.log2(ALPHABETS[mapping].length));
+      counter.textContent = t('secretLength', {
+        characters, bytes: `${exact ? '' : '~'}${t(bits === 8 ? 'byteCountOne' : 'byteCount', {
+          count: new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(bits / 8),
+        })}`,
+      });
+      if (!exact) {
+        counter.dataset.i18nTitle = 'approximateCapacityDescription';
+        counter.title = t(counter.dataset.i18nTitle);
+      }
+    } else {
+      throw new Error(`Unknown field length kind: ${id}`);
+    }
   }
+}
+
+function updateFieldDescriptions() {
+  const selector = getElement('alphabetSelect');
+  const valid = Object.hasOwn(ALPHABETS, selector.value);
+  document.querySelectorAll('[data-secret-description-for]').forEach((el) => {
+    const preview = el.dataset.secretDescriptionFor === 'secretPreview';
+    el.textContent = valid
+      ? t(preview ? 'previewDataDescription' : 'secretDataDescription',
+        { mapping: selector.selectedOptions[0].textContent.split(' · ')[0] })
+      : t(preview ? 'invalidPreviewDataDescription' : 'invalidSecretDataDescription');
+  });
 }
 
 function updateOutputCounts() {
@@ -1354,6 +1428,7 @@ function clearElementById(id) {
   const el = getElement(id);
   if (el) {
     el.value = '';
+    delete el.dataset.encodedBits;
     updateOutputCount(id);
   }
 }
@@ -1371,6 +1446,7 @@ async function copyText(elementId, btn) {
     notice.dataset.copyErrorPhase = String(stepId);
     notice.hidden = true;
     step.closest('.step-item').querySelector('[data-notice-group="error"] .notice-items').append(notice);
+    initializeNotice(notice);
   }
   if (!el.value) {
     showErrorBox(hintId, localizedError('copyEmpty'));
@@ -1414,8 +1490,9 @@ function renderErrorBox(id) {
   const error = localizedErrors.get(id);
   const message = error.translationKey
     ? t(error.translationKey, error.translationParams)
-    : error.message;
+    : t('noticeUnexpected', { message: error.message });
   const el = getElement(id);
+  setNoticeKey(el, error.translationKey || 'noticeUnexpected');
   if (el.textContent !== message) el.textContent = message;
 }
 
@@ -1426,7 +1503,7 @@ function showErrorBox(id, error, fieldIds = []) {
   localizedErrors.set(id, error);
   renderErrorBox(id);
   el.classList.add('error');
-  setNoticeVisible(id, true, fieldIds);
+  setNoticeVisible(id, true, fieldIds, error.translationParams);
 }
 
 function hideErrorBox(id) {
@@ -1445,12 +1522,20 @@ document.addEventListener('DOMContentLoaded', () => {
   console.log("🚀 PQ-KEM Key Exchange initialized");
   initializeControls(
     { processPeerBundle, processPeerCiphertext },
-    { language: setLanguage, format: updateFormatOptions },
+    { language: setLanguage, format: updateCharacterMapping },
     copyText,
     resetFromStep,
     { ciphertext: resetCiphertextStep }
   );
   initializeNotices();
+  const characterCount = getElement('maxLength');
+  characterCount.value = String(getDefaultCharacterCount(getElement('alphabetSelect').value));
+  characterCount.addEventListener('beforeinput', (event) => {
+    if (event.data && /^0+$/.test(event.data) && characterCount.value === '') {
+      event.preventDefault();
+      updateCharacterCount();
+    }
+  });
   document.body.style.setProperty('--secret-hex-characters', String(CryptoAPI.SHARED_SECRET_BYTES * 2));
   document.querySelectorAll('#step-1 textarea, #step-2 textarea')
     .forEach((el) => { el.value = ''; });
@@ -1467,6 +1552,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initialOptions = {
     mapping: getElement('alphabetSelect').value,
     length: getElement('maxLength').value,
+    lengthManuallyChosen,
     invalidLink: localizedErrors.get('options-hint')?.translationKey === 'invalidOptionsLink',
     linkLocked,
   };

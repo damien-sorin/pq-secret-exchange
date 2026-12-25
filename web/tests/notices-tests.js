@@ -1,0 +1,339 @@
+const NOTICE_TEST_CONTEXTS = {
+  localLinkNotice: 'file:',
+  sharingRequiresWebUrl: 'file:',
+  sharingUnavailable: 'web',
+  sharingFailed: 'web',
+};
+const NOTICE_TEST_DIAGNOSTIC = 'Notice test: cryptographic operation failed.';
+
+function assertNoticeTest(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function waitForNoticeTest(condition, description) {
+  const deadline = performance.now() + 5000;
+  while (!condition()) {
+    if (performance.now() >= deadline) throw new Error(`Timed out: ${description}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+function createNoticeTestContext(app) {
+  const restores = [];
+  const field = (id) => app.document.getElementById(id);
+  const patch = (object, name, value) => {
+    const descriptor = Object.getOwnPropertyDescriptor(object, name);
+    Object.defineProperty(object, name, { configurable: true, writable: true, value });
+    restores.push(() => {
+      if (descriptor) Object.defineProperty(object, name, descriptor);
+      else delete object[name];
+    });
+  };
+  const fail = () => { throw new Error(NOTICE_TEST_DIAGNOSTIC); };
+  const input = (id, value) => {
+    field(id).value = value;
+    field(id).dispatchEvent(new app.Event('input', { bubbles: true }));
+  };
+  const start = async () => {
+    field('startExchangeButton').click();
+    await waitForNoticeTest(() => !!field('myPublicBundleOut').value, 'key generation');
+  };
+  const startWithoutKeys = () => {
+    patch(app.eval('CryptoAPI').PostQuantumKEM, 'keygen', fail);
+    field('startExchangeButton').click();
+  };
+  const prepareCiphertext = async () => {
+    await start();
+    input('peerPublicBundleIn', field('myPublicBundleOut').value);
+    await app.generateSecret();
+    assertNoticeTest(!!field('myCiphertextOut').value, 'Ciphertext preparation failed');
+  };
+  const failCiphertextRefresh = async () => {
+    patch(app.eval('CryptoAPI').PostQuantumKEM, 'encapsulate', fail);
+    await app.resetCiphertextStep();
+  };
+  const finish = async () => {
+    await prepareCiphertext();
+    input('peerCiphertextIn', field('myCiphertextOut').value);
+    await waitForNoticeTest(() => !!field('finalPasswordOut').value, 'shared secret calculation');
+  };
+  return {
+    app, field, patch, fail, input, start, startWithoutKeys,
+    prepareCiphertext, failCiphertextRefresh, finish,
+    restore: () => restores.reverse().forEach((restore) => restore()),
+  };
+}
+
+const NOTICE_TEST_SCENARIOS = {
+  invalidFormatOptions: async ({ input }) => { input('maxLength', '0'); },
+  invalidOptionsLink: async () => {},
+  previewFailed: async ({ app, patch, fail }) => {
+    patch(app.crypto, 'getRandomValues', fail);
+    app.updateFormatOptions();
+  },
+  clipboardFailed: async (test, step) => {
+    const { app, field, patch, fail, start, prepareCiphertext } = test;
+    patch(app.navigator, 'clipboard', { writeText: async () => fail() });
+    if (step === 'step-0') field('copyOptionsLinkButton').click();
+    else if (step === 'step-1') {
+      await start();
+      field('lockPublicKeyButton').click();
+      field('copyPublicBundleButton').click();
+    } else {
+      await prepareCiphertext();
+      field('lockCiphertextButton').click();
+      field('copyCiphertextButton').click();
+    }
+  },
+  optionsChanged: async ({ app, field, patch, input }) => {
+    patch(app.navigator, 'clipboard', { writeText: async () => { input('maxLength', '8'); } });
+    field('copyOptionsLinkButton').click();
+  },
+  sharingFailed: async ({ app, field, patch, fail }) => {
+    assertNoticeTest(app.isSecureContext, 'Sharing tests require HTTPS or localhost');
+    patch(app.navigator, 'canShare', () => true);
+    patch(app.navigator, 'share', async () => fail());
+    app.updateOptionsShareUI();
+    assertNoticeTest(!field('shareOptionsLinkButton').disabled, 'Share action remained disabled');
+    field('shareOptionsLinkButton').click();
+  },
+  localLinkNotice: async () => {},
+  sharingUnavailable: async ({ app, patch }) => {
+    patch(app.navigator, 'share', undefined);
+    app.updateOptionsShareUI();
+  },
+  sharingRequiresWebUrl: async ({ app, field, patch }) => {
+    let shared = false;
+    patch(app.navigator, 'canShare', () => true);
+    patch(app.navigator, 'share', async () => { shared = true; });
+    app.updateOptionsShareUI();
+    assertNoticeTest(field('shareOptionsLinkButton').disabled, 'File URL enabled native sharing');
+    await app.shareOptionsLink();
+    assertNoticeTest(!shared, 'Native sharing was called for a file URL');
+  },
+  keyNotReady: async ({ app, startWithoutKeys }) => {
+    startWithoutKeys();
+    app.lockPublicKey();
+  },
+  peerKeyRequired: async ({ start, input }) => {
+    await start();
+    input('peerPublicBundleIn', '');
+  },
+  invalidBundleFormat: async ({ start, input }) => {
+    await start();
+    input('peerPublicBundleIn', '!invalid-base64!');
+  },
+  ciphertextGenerationError: async (test, step) => {
+    const { app, field, patch, fail, start, input, prepareCiphertext, failCiphertextRefresh } = test;
+    if (step === 'step-1') {
+      await start();
+      input('peerPublicBundleIn', field('myPublicBundleOut').value);
+      patch(app.eval('CryptoAPI').PostQuantumKEM, 'encapsulate', fail);
+      await app.generateSecret();
+    } else {
+      await prepareCiphertext();
+      await failCiphertextRefresh();
+    }
+  },
+  copyEmpty: async (test, step) => {
+    const { app, field, startWithoutKeys, prepareCiphertext, failCiphertextRefresh } = test;
+    if (step === 'step-1') {
+      startWithoutKeys();
+      await app.copyText('myPublicBundleOut', field('copyPublicBundleButton'));
+    } else {
+      await prepareCiphertext();
+      await failCiphertextRefresh();
+      await app.copyText('myCiphertextOut', field('copyCiphertextButton'));
+    }
+  },
+  noticeUnexpected: async (test, step) => {
+    const { app, field, patch, fail, input, startWithoutKeys, prepareCiphertext } = test;
+    if (step === 'step-1') startWithoutKeys();
+    else {
+      await prepareCiphertext();
+      patch(app.eval('CryptoAPI').PostQuantumKEM, 'decapsulate', fail);
+      input('peerCiphertextIn', field('myCiphertextOut').value);
+    }
+    return { message: NOTICE_TEST_DIAGNOSTIC };
+  },
+  hintWaitKey: async ({ app, prepareCiphertext }) => {
+    await prepareCiphertext();
+    app.resetFromStep(3);
+  },
+  hintSendBundle: async ({ field, start }) => {
+    await start();
+    field('lockPublicKeyButton').click();
+  },
+  hintSendBundleValidated: async ({ field, start, input }) => {
+    await start();
+    input('peerPublicBundleIn', field('myPublicBundleOut').value);
+  },
+  peerBundleFormatValid: async ({ field, start, input }) => {
+    await start();
+    input('peerPublicBundleIn', field('myPublicBundleOut').value);
+  },
+  ciphertextNotReady: async ({ app, prepareCiphertext, failCiphertextRefresh }) => {
+    await prepareCiphertext();
+    await failCiphertextRefresh();
+    app.lockCiphertext();
+  },
+  peerCiphertextRequired: async ({ prepareCiphertext, input }) => {
+    await prepareCiphertext();
+    input('peerCiphertextIn', '');
+  },
+  invalidCiphertextFormat: async ({ prepareCiphertext, input }) => {
+    await prepareCiphertext();
+    input('peerCiphertextIn', '!invalid-base64!');
+  },
+  invalidCiphertextLength: async ({ app, prepareCiphertext, input }) => {
+    await prepareCiphertext();
+    const actual = 1550;
+    input('peerCiphertextIn', app.btoa(String.fromCharCode(...new Uint8Array(actual))));
+    return { actual, expected: 1568 };
+  },
+  hintWaitCiphertext: async ({ app, finish }) => {
+    await finish();
+    app.resetFromStep(5);
+  },
+  hintSendCiphertext: async ({ field, prepareCiphertext }) => {
+    await prepareCiphertext();
+    field('lockCiphertextButton').click();
+  },
+  peerCiphertextFormatValid: async ({ field, input, prepareCiphertext, failCiphertextRefresh }) => {
+    await prepareCiphertext();
+    const ciphertext = field('myCiphertextOut').value;
+    await failCiphertextRefresh();
+    input('peerCiphertextIn', ciphertext);
+  },
+  sasNotice: async ({ field, finish }) => {
+    await finish();
+    assertNoticeTest(/^[a-z]{4}-[a-z]{4}$/.test(field('sasFingerprint').textContent),
+      'Successful exchange did not produce a verification fingerprint');
+  },
+};
+
+async function expectApplicationNotice(app, key, stepId, definition, params = {}) {
+  const step = app.document.getElementById(stepId);
+  if (step.dataset.expanded !== 'true') step.querySelector('.step-header').click();
+  let message;
+  await waitForNoticeTest(() => {
+    message = step.querySelector(`[data-notice-key="${key}"]`);
+    return message && !message.hidden && !message.closest('.notice').hidden;
+  }, `${key} in ${stepId}`);
+  const box = message.closest('.notice');
+  assertNoticeTest(!box.open, `${key}: box is not initially collapsed`);
+  for (const lang of Object.keys(app.eval('translations'))) {
+    const selector = app.document.getElementById('languageSelect');
+    selector.value = lang;
+    selector.dispatchEvent(new app.Event('change', { bubbles: true }));
+    const summary = box.querySelector('summary');
+    assertNoticeTest(summary.checkVisibility() && box.classList.contains(definition.kind) &&
+      message.dataset.notice === definition.kind, `${key}: wrong category or invisible summary (${lang})`);
+    assertNoticeTest(box.querySelector('.notice-short').textContent === app.t(`${key}Short`, params),
+      `${key}: wrong short text (${lang})`);
+    assertNoticeTest(box.querySelector('.notice-heading').textContent ===
+      app.t(`notice${definition.kind[0].toUpperCase()}${definition.kind.slice(1)}One`),
+      `${key}: wrong category label (${lang})`);
+    summary.click();
+    const details = key === 'sasNotice' ? message.querySelector('[data-i18n="sasNotice"]') : message;
+    const expected = app.document.createElement('div');
+    expected.innerHTML = app.t(key, params);
+    const normalize = (text) => text.replace(/\s+/g, ' ').trim();
+    assertNoticeTest(box.open && details.checkVisibility() &&
+      normalize(details.textContent) === normalize(expected.textContent),
+      `${key}: missing, stale, or invisible details (${lang})`);
+    summary.click();
+    assertNoticeTest(!box.open && summary.checkVisibility(), `${key}: collapse failed (${lang})`);
+  }
+}
+
+function loadNoticeTestApplication(frame, key) {
+  const url = new URL('../index.html', location.href);
+  if (key === 'invalidOptionsLink') url.searchParams.set('mapping', 'unsupported-test-mapping');
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      frame.removeEventListener('load', loaded);
+      reject(new Error('Application loading timed out'));
+    }, 10000);
+    function loaded() {
+      clearTimeout(timeout);
+      try {
+        const app = frame.contentWindow;
+        assertNoticeTest(typeof app.startExchange === 'function', 'Application scripts did not initialize');
+        assertNoticeTest(JSON.stringify(app.eval('NOTICE_DEFINITIONS')) === JSON.stringify(NOTICE_DEFINITIONS),
+          'Application and tests use different notice registries');
+        resolve(app);
+      } catch (error) {
+        reject(error);
+      }
+    }
+    frame.addEventListener('load', loaded, { once: true });
+    frame.src = url.href;
+  });
+}
+
+async function runNoticeIntegrationTests() {
+  const button = document.getElementById('runTests');
+  const result = document.getElementById('result');
+  const list = document.getElementById('cases');
+  const frame = document.getElementById('application');
+  button.disabled = true;
+  result.textContent = 'Running notice integration tests...';
+  delete result.dataset.status;
+  list.replaceChildren();
+  let passed = 0;
+  let failed = 0;
+  let otherContext = 0;
+  try {
+    validateNoticeDefinitions();
+    assertNoticeTest(['http:', 'https:', 'file:'].includes(location.protocol), 'Unsupported test URL');
+    for (const key of Object.keys(NOTICE_DEFINITIONS)) {
+      assertNoticeTest(Object.hasOwn(NOTICE_TEST_SCENARIOS, key), `No application scenario for registered notice: ${key}`);
+    }
+    for (const key of Object.keys(NOTICE_TEST_SCENARIOS)) getNoticeDefinition(key);
+    for (const [key, definition] of Object.entries(NOTICE_DEFINITIONS)) {
+      for (const step of definition.steps) {
+        const row = document.createElement('li');
+        row.dataset.noticeKey = key;
+        row.dataset.noticeStep = step;
+        row.textContent = `${step} / ${key}: running`;
+        list.append(row);
+        const context = NOTICE_TEST_CONTEXTS[key];
+        if (context && (context === 'file:') !== (location.protocol === 'file:')) {
+          row.dataset.status = 'other-context';
+          row.textContent = `${step} / ${key}: requires ${context === 'file:' ? 'file://' : 'HTTPS or localhost'}`;
+          otherContext++;
+          continue;
+        }
+        let test;
+        try {
+          const app = await loadNoticeTestApplication(frame, key);
+          test = createNoticeTestContext(app);
+          const params = await NOTICE_TEST_SCENARIOS[key](test, step);
+          await expectApplicationNotice(app, key, step, definition, params);
+          row.dataset.status = 'passed';
+          row.textContent = `${step} / ${key}: passed (all languages)`;
+          passed++;
+        } catch (error) {
+          failed++;
+          row.dataset.status = 'failed';
+          row.textContent = `${step} / ${key}: failed - ${error.message}`;
+          console.error(`Notice integration test failed: ${step} / ${key}`, error);
+        } finally {
+          test?.restore();
+        }
+      }
+    }
+    result.dataset.status = failed ? 'failed' : 'passed';
+    result.textContent = `Notice integration tests ${failed ? 'failed' : 'passed'}: ${passed} passed, ${failed} failed, ${otherContext} require the other URL context. Run both contexts for complete coverage.`;
+  } catch (error) {
+    result.dataset.status = 'failed';
+    result.textContent = `Notice integration tests failed: ${error.message}`;
+    console.error('Notice integration tests failed', error);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+document.getElementById('runTests').addEventListener('click', runNoticeIntegrationTests);
+runNoticeIntegrationTests();

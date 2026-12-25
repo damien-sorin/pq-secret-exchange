@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Notice integration tests</title>
+  <link rel="stylesheet" href="../styles.css?v=4.30">
+  <link rel="stylesheet" href="notices-tests.css">
+</head>
+<body>
+  <h1>Notice integration tests</h1>
+  <p>Triggers registered messages in the real application through input, exchange,
+    reset, and copy/share handlers. Cryptographic and browser failures are injected
+    where needed. Messages are never inserted directly by the tests.</p>
+  <p>Run this page both over HTTPS or localhost and through a local
+    <code>file://</code> URL. Each run explicitly lists cases requiring the other
+    context. File tests require a browser that permits access to local iframes.</p>
+  <div class="btn-row">
+    <button type="button" class="btn" id="runTests">Run again</button>
+    <a href="../reviews/notices.html">Notice review</a>
+  </div>
+  <pre id="result" aria-live="polite">Running notice integration tests...</pre>
+  <ol id="cases"></ol>
+  <iframe id="application" title="Application under test"></iframe>
+  <script src="../translations.js?v=4.34"></script>
+  <script src="../notices.js?v=1.1"></script>
+  <script src="notices-tests.js"></script>
+</body>
+</html>

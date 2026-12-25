@@ -1,0 +1,19 @@
+#result {
+  white-space: pre-wrap;
+}
+
+#cases [data-status="passed"] {
+  color: #166534;
+}
+
+#cases [data-status="failed"],
+#result[data-status="failed"] {
+  color: #b91c1c;
+}
+
+#application {
+  display: block;
+  width: 100%;
+  height: 650px;
+  border: 1px solid #ddd;
+}

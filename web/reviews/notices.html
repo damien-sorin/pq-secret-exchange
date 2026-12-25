@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Box-Review</title>
+  <link rel="stylesheet" href="../styles.css?v=4.30">
+</head>
+<body>
+  <header>
+    <h1 data-review-i18n="title">Box-Review</h1>
+    <div class="header-options">
+      <label for="reviewLanguage" data-review-i18n="language">Sprache</label>
+      <select id="reviewLanguage">
+        <option value="de">Deutsch</option>
+        <option value="en">English</option>
+      </select>
+    </div>
+  </header>
+  <p data-review-i18n="description"></p>
+  <p class="sub" data-review-i18n="samples"></p>
+  <div class="btn-row">
+    <button type="button" class="btn ghost" id="expandNotices" data-review-i18n="expand">Alle Boxen ausklappen</button>
+    <button type="button" class="btn ghost" id="collapseNotices" data-review-i18n="collapse">Alle Boxen einklappen</button>
+    <a href="../tests/notices-tests.html" data-review-i18n="tests">Anwendung testen</a>
+  </div>
+  <div class="step-guide" id="reviewSteps"></div>
+  <template id="review-step-template">
+    <section class="step-item active" data-expanded="true">
+      <button type="button" class="step-header options-toggle" aria-expanded="true">
+        <span class="step-header-content">
+          <span class="step-number"></span>
+          <span class="step-title"></span>
+        </span>
+        <span class="step-toggle" aria-hidden="true">▼</span>
+      </button>
+      <div class="step-content">
+        <div class="notice-stack"></div>
+        <div class="btn-row step-actions"><span class="sub"></span></div>
+      </div>
+    </section>
+  </template>
+  <script src="../translations.js?v=4.34"></script>
+  <script src="../notices.js?v=1.1"></script>
+  <script src="notices.js?v=1.3"></script>
+</body>
+</html>

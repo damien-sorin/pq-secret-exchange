@@ -1,0 +1,205 @@
+const NOTICE_ORDER = ['error', 'warning', 'info'];
+const NOTICE_STEPS = [
+  { id: 'step-0', title: 'exchangeOptions' },
+  { id: 'step-1', title: 'step1Title' },
+  { id: 'step-2', title: 'step3Title' },
+];
+const NOTICE_DEFINITIONS = {
+  invalidFormatOptions: { kind: 'error', steps: ['step-0'] },
+  invalidOptionsLink: { kind: 'error', steps: ['step-0'] },
+  previewFailed: { kind: 'error', steps: ['step-0'] },
+  clipboardFailed: { kind: 'error', steps: ['step-0', 'step-1', 'step-2'] },
+  optionsChanged: { kind: 'error', steps: ['step-0'] },
+  sharingFailed: { kind: 'error', steps: ['step-0'] },
+  localLinkNotice: { kind: 'warning', steps: ['step-0'] },
+  sharingUnavailable: { kind: 'info', steps: ['step-0'] },
+  sharingRequiresWebUrl: { kind: 'info', steps: ['step-0'] },
+  keyNotReady: { kind: 'error', steps: ['step-1'] },
+  peerKeyRequired: { kind: 'error', steps: ['step-1'] },
+  invalidBundleFormat: { kind: 'error', steps: ['step-1'] },
+  ciphertextGenerationError: { kind: 'error', steps: ['step-1', 'step-2'] },
+  copyEmpty: { kind: 'error', steps: ['step-1', 'step-2'] },
+  noticeUnexpected: {
+    kind: 'error', steps: ['step-1', 'step-2'],
+    sampleParams: { message: 'Testfehler / Test failure: Example technical diagnostic message.' },
+  },
+  hintWaitKey: { kind: 'info', steps: ['step-1'] },
+  hintSendBundle: { kind: 'info', steps: ['step-1'] },
+  hintSendBundleValidated: { kind: 'info', steps: ['step-1'] },
+  peerBundleFormatValid: { kind: 'info', steps: ['step-1'] },
+  ciphertextNotReady: { kind: 'error', steps: ['step-2'] },
+  peerCiphertextRequired: { kind: 'error', steps: ['step-2'] },
+  invalidCiphertextFormat: { kind: 'error', steps: ['step-2'] },
+  invalidCiphertextLength: {
+    kind: 'error', steps: ['step-2'], sampleParams: { actual: 1567, expected: 1568 },
+  },
+  hintWaitCiphertext: { kind: 'info', steps: ['step-2'] },
+  hintSendCiphertext: { kind: 'info', steps: ['step-2'] },
+  peerCiphertextFormatValid: { kind: 'info', steps: ['step-2'] },
+  sasNotice: { kind: 'info', steps: ['step-2'] },
+};
+const noticeParameters = new WeakMap();
+
+function getNoticeDefinition(key) {
+  if (!Object.hasOwn(NOTICE_DEFINITIONS, key)) throw new Error(`Unregistered notice: ${key}`);
+  return NOTICE_DEFINITIONS[key];
+}
+
+function validateNoticeDefinitions() {
+  const stepIds = new Set(NOTICE_STEPS.map((step) => step.id));
+  for (const [key, definition] of Object.entries(NOTICE_DEFINITIONS)) {
+    if (!definition || !NOTICE_ORDER.includes(definition.kind) ||
+        !Array.isArray(definition.steps) || !definition.steps.length ||
+        definition.steps.some((id) => !stepIds.has(id)) ||
+        new Set(definition.steps).size !== definition.steps.length) {
+      throw new Error(`Invalid notice definition: ${key}`);
+    }
+    for (const [lang, strings] of Object.entries(translations)) {
+      for (const textKey of [key, `${key}Short`]) {
+        if (!Object.hasOwn(strings, textKey)) throw new Error(`Missing notice translation: ${lang}.${textKey}`);
+        for (const [, param] of strings[textKey].matchAll(/\{(\w+)\}/g)) {
+          if (!Object.hasOwn(definition.sampleParams || {}, param)) {
+            throw new Error(`Missing notice sample parameter: ${key}.${param}`);
+          }
+        }
+      }
+    }
+  }
+  for (const strings of Object.values(translations)) {
+    Object.keys(strings).filter((key) => key.endsWith('Short'))
+      .forEach((key) => getNoticeDefinition(key.slice(0, -5)));
+  }
+}
+
+function setNoticeKey(message, key) {
+  const definition = getNoticeDefinition(key);
+  const step = message.closest('.step-item');
+  const stepId = step?.dataset.noticeStep || step?.id;
+  if (!definition.steps.includes(stepId)) throw new Error(`Notice ${key} is not allowed in ${stepId}`);
+  if (message.dataset.noticeKey !== key) message.dataset.noticeKey = key;
+  if (message.dataset.notice !== definition.kind) message.dataset.notice = definition.kind;
+  const box = message.closest('.notice');
+  if (box) {
+    const items = message.closest('.notice-stack')
+      .querySelector(`[data-notice-group="${definition.kind}"] .notice-items`);
+    if (!items) throw new Error(`Missing notice group: ${definition.kind}`);
+    if (!box.classList.contains(definition.kind)) {
+      box.classList.remove(...NOTICE_ORDER);
+      box.classList.add(definition.kind);
+    }
+    if (box.parentElement !== items) items.append(box);
+  }
+}
+
+function initializeNotices() {
+  validateNoticeDefinitions();
+  document.querySelectorAll('.notice-stack').forEach((stack) => {
+    const messages = [...stack.children];
+    messages.forEach((message) => {
+      const key = message.dataset.noticeKey || message.dataset.i18n;
+      if (key) setNoticeKey(message, key);
+    });
+    if (messages.some((message) => !message.id || !NOTICE_ORDER.includes(message.dataset.notice))) {
+      throw new Error('Invalid notice configuration');
+    }
+    NOTICE_ORDER.forEach((kind) => {
+      const group = document.createElement('div');
+      group.dataset.noticeGroup = kind;
+      group.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+      const items = document.createElement('div');
+      items.className = 'notice-items';
+      items.append(...messages.filter((message) => message.dataset.notice === kind));
+      group.append(items);
+      stack.append(group);
+      items.querySelectorAll('[data-notice]').forEach(initializeNotice);
+    });
+  });
+  refreshNotices();
+}
+
+function initializeNotice(message) {
+  if (message.closest('.notice')) return;
+  const box = document.createElement('details');
+  box.classList.add('notice', message.dataset.notice);
+  box.hidden = true;
+  box.innerHTML = '<summary><span class="notice-heading"></span><span class="notice-short"></span></summary><div class="notice-body"></div>';
+  message.replaceWith(box);
+  box.querySelector('.notice-body').append(message);
+  box.addEventListener('click', (event) => {
+    if (event.target.closest('summary, button, a, input, select, textarea, [tabindex]')) return;
+    box.open = !box.open;
+  });
+}
+
+function refreshNotices() {
+  document.querySelectorAll('.notice-stack [data-notice]').forEach((message) => {
+    const key = message.dataset.noticeKey || message.dataset.i18n;
+    if (key) setNoticeKey(message, key);
+  });
+  document.querySelectorAll('[data-notice-group]').forEach((group) => {
+    const messages = [...group.querySelectorAll('[data-notice]')];
+    messages.forEach((message) => {
+      const box = message.closest('.notice');
+      box.hidden = message.hidden;
+      if (message.hidden) box.open = false;
+      const kind = message.dataset.notice;
+      const heading = box.querySelector('.notice-heading');
+      const title = t(`notice${kind[0].toUpperCase()}${kind.slice(1)}One`);
+      if (heading.textContent !== title) heading.textContent = title;
+      const key = message.dataset.noticeKey || message.dataset.i18n;
+      const shortText = key
+        ? t(`${key}Short`, noticeParameters.get(message) || {}) : message.textContent;
+      const short = box.querySelector('.notice-short');
+      if (short.textContent !== shortText) short.textContent = shortText;
+    });
+    const count = messages.filter((message) => !message.hidden).length;
+    const hidden = count === 0;
+    if (group.hidden !== hidden) group.hidden = hidden;
+  });
+  document.querySelectorAll('.step-item').forEach((step) => {
+    step.classList.toggle('has-error', !!step.querySelector('[data-notice-group="error"]:not([hidden])'));
+  });
+
+  const notices = [...document.querySelectorAll('.notice-items [data-notice]')];
+  const noticeIds = new Set(notices.map((notice) => notice.id));
+  document.querySelectorAll('input[id], textarea[id], select[id]').forEach((field) => {
+    const related = notices.filter((notice) => !notice.hidden &&
+      (notice.dataset.noticeFields || '').split(' ').includes(field.id));
+    const level = NOTICE_ORDER.find((kind) => related.some((notice) => notice.dataset.notice === kind));
+    if (level && field.dataset.noticeLevel !== level) field.dataset.noticeLevel = level;
+    else if (!level) delete field.dataset.noticeLevel;
+    if (level === 'error') {
+      if (field.getAttribute('aria-invalid') !== 'true') field.setAttribute('aria-invalid', 'true');
+      field.dataset.noticeInvalid = 'true';
+    } else if (field.dataset.noticeInvalid) {
+      field.removeAttribute('aria-invalid');
+      delete field.dataset.noticeInvalid;
+    }
+    const descriptions = (field.getAttribute('aria-describedby') || '').split(/\s+/)
+      .filter((id) => id && !noticeIds.has(id));
+    descriptions.push(...related.map((notice) => notice.id));
+    if (descriptions.length) {
+      const description = descriptions.join(' ');
+      if (field.getAttribute('aria-describedby') !== description) field.setAttribute('aria-describedby', description);
+    } else {
+      field.removeAttribute('aria-describedby');
+    }
+  });
+}
+
+function setNoticeVisible(id, visible, fieldIds = [], params = {}) {
+  const notice = document.getElementById(id);
+  if (!notice || !NOTICE_ORDER.includes(notice.dataset.notice) ||
+      !notice.closest(`[data-notice-group="${notice.dataset.notice}"]`)) {
+    throw new Error(`Unknown notice: ${id}`);
+  }
+  initializeNotice(notice);
+  if (visible && fieldIds.some((fieldId) => !document.getElementById(fieldId)?.matches('input, textarea, select'))) {
+    throw new Error(`Invalid notice field: ${id}`);
+  }
+  noticeParameters.set(notice, params);
+  const fields = visible ? fieldIds.join(' ') : '';
+  notice.hidden = !visible;
+  notice.dataset.noticeFields = fields;
+  refreshNotices();
+}

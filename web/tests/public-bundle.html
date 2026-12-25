@@ -42,6 +42,24 @@
           return new Uint8Array(bytes);
         };
         const alphabets = app.eval('ALPHABETS');
+        const fullCounts = { ascii94: 40, base85: 40, base62: 43, base58: 44, base64url: 43, hex: 64 };
+        for (const [format, expected] of Object.entries(fullCounts)) {
+          const count = app.getDefaultCharacterCount(format);
+          const maximum = new Uint8Array(32).fill(255);
+          assert(count === expected && app.formatSharedSecret(maximum, format, count).length === count,
+            `The default does not fit the complete maximum ${format} value`);
+          for (const bytes of [maximum, new Uint8Array(32), new Uint8Array([0, ...maximum.slice(1)])]) {
+            assert(app.formatSharedSecret(bytes, format, count) === app.formatSharedSecret(bytes, format),
+              `The calculated ${format} limit truncates a complete secret`);
+          }
+          const base = BigInt(alphabets[format].length);
+          assert(base ** BigInt(count - 1) <= (1n << 256n) - 1n && base ** BigInt(count) > (1n << 256n) - 1n,
+            `The ${format} maximum is not the smallest sufficient count`);
+          let zeroRejected = false;
+          try { app.formatSharedSecret(maximum, format, 0); }
+          catch (error) { zeroRejected = error.translationKey === 'invalidFormatOptions'; }
+          assert(zeroRejected, `Zero still requests a complete ${format} output`);
+        }
         const mappingSelect = app.document.getElementById('alphabetSelect');
         const outputControls = [...app.document.querySelectorAll('[data-control="output"], [data-control="preview"]')];
         const inputControls = [...app.document.querySelectorAll('[data-control="input"]')];
@@ -71,6 +89,10 @@
         };
         assert(mappingOptions.length === Object.keys(alphabets).length && mappingSelect.value === 'ascii94',
           'Mapping options or default changed');
+        assert(app.document.getElementById('maxLength').value === '40' &&
+          app.document.getElementById('maxLength').min === '1' &&
+          app.document.getElementById('maxLength').max === '40',
+          'The initial character count or bounds were not calculated from the default mapping');
         checkMappingOptions(',', 'Bit/Z\\.');
         const sasSection = app.document.getElementById('sasSection');
         assert(sasSection.hidden, 'SAS box was visible without a fingerprint');
@@ -90,7 +112,9 @@
         app.clearSASFingerprint();
         const sasHint = app.document.querySelector('.sas-hint');
         const sasTooltip = app.document.getElementById('sas-tooltip');
-        const sasTrigger = app.document.querySelector('.sas-tooltip-trigger');
+        const sasTrigger = app.document.querySelector('#sas-tooltip').parentElement.querySelector('.tooltip-trigger');
+        assert(sasSection.querySelector('[data-i18n="sasNotice"]').textContent === app.t('sasNotice'),
+          'The expanded SAS notice has no visible detailed explanation');
         assert(sasHint.closest('.notice.info') &&
           sasTrigger.getAttribute('aria-describedby') === sasTooltip.id &&
           sasTooltip.textContent.includes('unabhängigen') &&
@@ -115,6 +139,13 @@
             rgb[channel] > rgb[(channel + 2) % 3];
         };
         assert(stepAccentIs(0, 2), 'The options step does not have a blue accent');
+        const activeBorderWidth = app.getComputedStyle(app.document.getElementById('step-0')).borderLeftWidth;
+        assert([1, 2].every((step) => {
+          const style = app.getComputedStyle(app.document.getElementById(`step-${step}`));
+          const rgb = style.borderLeftColor.match(/\d+/g).map(Number);
+          return style.borderLeftWidth === activeBorderWidth && parseFloat(activeBorderWidth) > 0 &&
+            rgb.length === 3 && rgb[0] === rgb[1] && rgb[1] === rgb[2];
+        }), 'Unreached steps do not have an equally thick, visible gray left border');
         const waitFor = async (condition, message) => {
           for (let i = 0; i < 200 && !condition(); i++) {
             await new Promise((resolve) => setTimeout(resolve, 10));
@@ -143,15 +174,82 @@
           'The fields are not grouped into three visible steps');
         const optionsLength = app.document.getElementById('maxLength');
         const optionsButton = app.document.getElementById('copyOptionsLinkButton');
+        const shareButton = app.document.getElementById('shareOptionsLinkButton');
+        const shareError = app.document.getElementById('options-share-hint');
+        const shareUnavailable = app.document.getElementById('options-share-unavailable');
+        const shareDescriptors = ['share', 'canShare'].map((name) =>
+          Object.getOwnPropertyDescriptor(app.navigator, name));
+        const originalLength = optionsLength.value;
+        let shareCalls = 0;
+        let sharedData;
+        try {
+          Object.defineProperty(app.navigator, 'share', { configurable: true, value: undefined });
+          app.updateOptionsShareUI();
+          assert(shareButton.disabled && !shareUnavailable.hidden &&
+            shareButton.getAttribute('aria-describedby') === shareUnavailable.id && !optionsButton.disabled,
+            'Unsupported sharing did not explain the disabled button or disabled copying');
+          Object.defineProperty(app.navigator, 'share', {
+            configurable: true,
+            value: async (data) => { shareCalls++; sharedData = data; },
+          });
+          Object.defineProperty(app.navigator, 'canShare', { configurable: true, value: () => false });
+          app.updateOptionsShareUI();
+          assert(shareButton.disabled && !shareUnavailable.hidden, 'Unsupported link sharing remained enabled');
+          Object.defineProperty(app.navigator, 'canShare', { configurable: true, value: () => true });
+          app.updateOptionsShareUI();
+          assert(!shareButton.disabled && shareUnavailable.hidden &&
+            shareButton.previousElementSibling === optionsButton,
+            'The share button is not available beside copying');
+          optionsLength.value = '-1';
+          await app.shareOptionsLink();
+          assert(shareCalls === 0, 'Invalid configuration was shared');
+          optionsLength.value = '8';
+          await app.shareOptionsLink();
+          const sharedUrl = new URL(sharedData.url);
+          assert(Object.keys(sharedData).join(',') === 'url' &&
+            sharedUrl.searchParams.get('mapping') === mappingSelect.value &&
+            sharedUrl.searchParams.get('length') === '8' &&
+            [...sharedUrl.searchParams.keys()].length === 2 && !sharedUrl.hash && !shareButton.disabled,
+            'Sharing did not send only the configuration link or restore the button');
+          let finishShare;
+          Object.defineProperty(app.navigator, 'share', {
+            configurable: true, value: () => { shareCalls++; return new Promise((resolve) => { finishShare = resolve; }); },
+          });
+          const pendingShare = app.shareOptionsLink();
+          const pendingCalls = shareCalls;
+          await app.shareOptionsLink();
+          assert(shareButton.disabled && shareCalls === pendingCalls, 'A second sharing dialog was started');
+          finishShare();
+          await pendingShare;
+          Object.defineProperty(app.navigator, 'share', {
+            configurable: true, value: async () => { throw new app.DOMException('Cancelled', 'AbortError'); },
+          });
+          await app.shareOptionsLink();
+          assert(shareError.hidden && !shareButton.disabled, 'Cancelling sharing produced an error');
+          Object.defineProperty(app.navigator, 'share', {
+            configurable: true, value: async () => { throw new app.DOMException('Denied', 'NotAllowedError'); },
+          });
+          await app.shareOptionsLink();
+          assert(!shareError.hidden && !shareButton.disabled && shareError.textContent.includes('nicht geteilt'),
+            'A sharing failure was not displayed or left the button disabled');
+        } finally {
+          ['share', 'canShare'].forEach((name, index) => {
+            if (shareDescriptors[index]) Object.defineProperty(app.navigator, name, shareDescriptors[index]);
+            else delete app.navigator[name];
+          });
+          optionsLength.value = originalLength;
+          app.hideErrorBox('options-share-hint');
+          app.updateFormatOptions();
+          app.updateOptionsShareUI();
+        }
         const shareHeading = optionsButton.closest('section').querySelector('h2');
         const bundleLabel = app.document.querySelector('label[for="myPublicBundleOut"]');
         const partnerBundleLabel = app.document.querySelector('label[for="peerPublicBundleIn"]');
-        const bundleHeading = app.document.querySelector('[data-i18n="prepareBundle"]');
         assert(bundleLabel.textContent === 'Eigenes Public Bundle' &&
-          partnerBundleLabel.textContent === 'Public Bundle des Partners' &&
-          bundleHeading.textContent === 'Auto-Generierung',
+          partnerBundleLabel.textContent === 'Public Bundle des Partners',
           'Public-bundle labels are incorrect');
-        assert(shareHeading.textContent === 'Austauschoptionen teilen' &&
+        assert(app.document.getElementById('options-title').textContent === 'Austausch konfigurieren' &&
+          shareHeading.textContent === 'Konfiguration teilen' &&
           shareHeading.compareDocumentPosition(optionsButton) & app.Node.DOCUMENT_POSITION_FOLLOWING,
           'Options-sharing heading is missing or misplaced');
         const actionGroup = app.document.createElement('section');
@@ -176,7 +274,7 @@
           app.setLanguage('en');
           const row = actionGroup.querySelector('.in-step-actions');
           actionButtons.forEach((button) => button.click());
-          assert(actionGroup.querySelector('h2').textContent === 'Share exchange options' &&
+          assert(actionGroup.querySelector('h2').textContent === 'Share configuration' &&
             row.children.length === 2 && row.children[0] === actionButtons[0] &&
             row.children[1] === actionButtons[1] && actionClicks === 1 &&
             actionButtons[1].getBoundingClientRect().top > actionButtons[0].getBoundingClientRect().top,
@@ -198,7 +296,8 @@
         const startButton = app.document.getElementById('startExchangeButton');
         const resetOptionsButton = app.document.getElementById('resetOptionsButton');
         const preview = app.document.getElementById('secretPreview');
-        const previewLive = app.document.getElementById('previewLive');
+        assert(!app.document.querySelector('#previewLive, #ciphertextStatus, .field-status, .preview-live'),
+          'Exchange fields still contain obsolete status captions');
         const previewCount = app.document.querySelector('[data-character-count-for="secretPreview"]');
         assert(optionsPanel.compareDocumentPosition(app.document.getElementById('step-1')) &
           app.Node.DOCUMENT_POSITION_FOLLOWING, 'Options do not precede the steps');
@@ -209,17 +308,29 @@
           optionsPanel.querySelector('.step-number').textContent === '1' &&
           startButton.textContent === 'Austausch Starten' &&
           app.getComputedStyle(optionsButton.parentElement).justifyContent === 'flex-start' &&
-          preview.rows === 1 && preview.readOnly && preview.value && !previewLive.hidden &&
+          preview.rows === 1 && preview.readOnly && preview.value &&
           !optionsPanel.querySelector('[onclick*="secretPreview"]') &&
           !app.document.getElementById('myPublicBundleOut').value,
           'Options are unavailable before the steps or the local-link warning is missing');
-        assert(app.document.querySelector('label[for="secretPreview"]').textContent ===
-          'Beispielhaftes Gemeinsames Geheimnis' &&
-          previewCount.textContent === `${preview.value.length} Zeichen` &&
+        const previewLabelText = () => app.document.getElementById('previewExampleLabel').textContent +
+          app.document.getElementById('previewSecretLabel').textContent;
+        assert(previewLabelText() ===
+          'Vorschau: Geheimnis-Darstellung' &&
+          previewCount.textContent.endsWith(` · ${preview.value.length} Zeichen`) &&
           preview.getAttribute('aria-describedby') === 'previewNotice' &&
           app.getComputedStyle(preview).userSelect === 'none' &&
           !preview.dispatchEvent(new app.ClipboardEvent('copy', { bubbles: true, cancelable: true })),
           'Preview label, count or copy protection is incorrect');
+        const previewExample = app.document.querySelector('label[for="secretPreview"] [data-i18n="previewExample"]');
+        const previewTooltip = app.document.getElementById('previewNotice');
+        assert(previewExample.textContent === 'Vorschau:' &&
+          previewTooltip.textContent === 'Nicht zum Versenden über unsichere Kanäle geeignet.' &&
+          previewExample.getAttribute('aria-describedby') === previewTooltip.id &&
+          preview.getAttribute('aria-labelledby') === 'previewExampleLabel previewSecretLabel' &&
+          app.getComputedStyle(previewTooltip).visibility === 'hidden' &&
+          app.getComputedStyle(previewExample).textDecorationStyle === 'dotted' &&
+          app.getComputedStyle(previewExample).cursor === 'help',
+          'The preview notice is not a tooltip on the example word');
         const optionsToggle = optionsPanel.querySelector('.options-toggle');
         optionsToggle.click();
         assert(optionsToggle.getAttribute('aria-expanded') === 'false' &&
@@ -229,7 +340,40 @@
         assert(optionsToggle.getAttribute('aria-expanded') === 'true' &&
           app.getComputedStyle(app.document.getElementById('step0-content')).display === 'flex',
           'Options did not expand');
-        for (const invalid of ['', '-1', '1.5', '1e3', '9007199254740992']) {
+        mappingSelect.value = 'hex';
+        mappingSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
+        assert(optionsLength.value === '64' && optionsLength.max === '64',
+          'Changing mappings did not update the automatic default');
+        optionsLength.value = '12';
+        optionsLength.dispatchEvent(new app.Event('input', { bubbles: true }));
+        mappingSelect.value = 'base58';
+        mappingSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
+        assert(optionsLength.value === '12' && optionsLength.max === '44',
+          'A valid manual count was lost when changing mappings');
+        mappingSelect.value = 'hex';
+        mappingSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
+        optionsLength.value = '60';
+        optionsLength.dispatchEvent(new app.Event('input', { bubbles: true }));
+        mappingSelect.value = 'ascii94';
+        mappingSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
+        assert(optionsLength.value === '40', 'An excessive manual count did not fall back to the new default');
+        mappingSelect.value = 'base64url';
+        mappingSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
+        assert(optionsLength.value === '43', 'The replacement default was incorrectly treated as manual');
+        optionsLength.value = '0';
+        optionsLength.dispatchEvent(new app.Event('input', { bubbles: true }));
+        assert(optionsLength.value === '' && optionsHint.classList.contains('error') && !preview.value,
+          'Directly entered zero remained in the field or left a valid preview');
+        optionsLength.value = '10';
+        optionsLength.dispatchEvent(new app.Event('input', { bubbles: true }));
+        assert(optionsLength.value === '10' && !optionsHint.classList.contains('error'),
+          'Zero digits inside a positive count were blocked');
+        app.resetFromStep(0);
+        mappingSelect.value = 'hex';
+        mappingSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
+        assert(optionsLength.value === '64', 'Reset did not restore automatic count selection');
+        app.resetFromStep(0);
+        for (const invalid of ['', '0', '00', '01', '-1', '1.5', '1e3', '45', '100', '9007199254740992']) {
           let rejected = false;
           try { app.validateFormatOptions('base58', invalid); }
           catch (error) { rejected = error.translationKey === 'invalidFormatOptions'; }
@@ -245,18 +389,56 @@
           });
           for (const format of Object.keys(alphabets)) {
             mappingSelect.value = format;
-            for (const limit of [0, 8, 100]) {
+            for (const limit of [app.getDefaultCharacterCount(format), 8]) {
               optionsLength.value = String(limit);
               app.updateFormatOptions();
               assert(preview.value === app.formatSharedSecret(previewBytes, format, limit) &&
-                previewCount.textContent === `${preview.value.length} Zeichen`,
+                previewCount.textContent.endsWith(` · ${preview.value.length} Zeichen`),
                 `Preview did not match ${format} with length ${limit}`);
             }
           }
+          mappingSelect.value = 'base64url';
+          optionsLength.value = '43';
+          app.updateFormatOptions();
+          assert(previewCount.textContent === '32 Bytes · 43 Zeichen' &&
+            preview.closest('[data-control]').querySelector('.field-description').textContent === 'Zufallsbits · Base64url' &&
+            app.document.getElementById('finalPasswordOut').closest('[data-control]')
+              .querySelector('.field-description').textContent === 'SHA-512 · Base64url',
+            'Full Base64url did not show 32 bytes or the data description stayed stale');
+          optionsLength.value = '42';
+          app.updateFormatOptions();
+          assert(previewCount.textContent === '31,5 Bytes · 42 Zeichen',
+            'Shortening Base64url did not show localized fractional bytes');
+          mappingSelect.value = 'base58';
+          optionsLength.value = '44';
+          app.updateFormatOptions();
+          assert(previewCount.textContent === `32 Bytes · ${preview.value.length} Zeichen`,
+            'Complete Base58 did not show its exact data size');
+          optionsLength.value = '8';
+          app.updateFormatOptions();
+          assert(previewCount.textContent === '~5,9 Bytes · 8 Zeichen' &&
+            previewCount.title === app.t('approximateCapacityDescription'),
+            'Truncated Base58 did not mark capacity or round to one decimal place');
+          app.setLanguage('en');
+          assert(previewCount.title === app.t('approximateCapacityDescription') &&
+            previewCount.title.startsWith('Approximate because') &&
+            previewCount.textContent === '~5.9 bytes · 8 characters',
+            'The approximate-capacity tooltip did not follow the language change');
+          app.setLanguage('de');
+          mappingSelect.value = 'ascii94';
+          app.updateFormatOptions();
+          assert(previewCount.textContent === '~6,6 Bytes · 8 Zeichen',
+            'Truncated ASCII94 lost precision before rounding to fractional bytes');
           mappingSelect.value = 'hex';
-          optionsLength.value = '0';
+          optionsLength.value = '3';
+          app.updateFormatOptions();
+          assert(previewCount.textContent === '1,5 Bytes · 3 Zeichen' &&
+            previewCount.title === app.t('encodingCapacityDescription'),
+            'An odd hex character count did not show fractional bytes without ~');
+          optionsLength.value = '64';
           app.updateFormatOptions();
           assert(preview.value === '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f' &&
+            previewCount.textContent === '32 Bytes · 64 Zeichen' &&
             app.eval('Array.from(entropyPool.pool).join(",")') === poolBeforePreview &&
             !app.eval('appState.secrets.rawPassword') && !app.eval('appState.keys.publicBundle'),
             'Preview lost bytes or modified exchange state');
@@ -265,15 +447,16 @@
             value: () => { throw new Error('Random generation failed'); },
           });
           app.updateFormatOptions();
-          assert(!preview.value && previewCount.textContent === '0 Zeichen' &&
-            previewLive.hidden && optionsHint.classList.contains('error'),
+          assert(!preview.value && previewCount.textContent === '0 Bytes · 0 Zeichen' &&
+            previewCount.title === app.t('encodingCapacityDescription') &&
+            optionsHint.classList.contains('error'),
             'Preview generation failure was not displayed');
         } finally {
           if (randomDescriptor) Object.defineProperty(app.crypto, 'getRandomValues', randomDescriptor);
           else delete app.crypto.getRandomValues;
         }
         app.updateFormatOptions();
-        assert(preview.value.length === 64 && !previewLive.hidden && !optionsHint.classList.contains('error'),
+        assert(preview.value.length === 64 && !optionsHint.classList.contains('error'),
           'Preview did not recover after random generation failure');
         const previousPreview = preview.value;
         app.eval('entropyPool.absorb(new Uint8Array([1]))');
@@ -284,12 +467,12 @@
         startButton.click();
         assert(stepAccentIs(0, 0) && !app.document.getElementById('myPublicBundleOut').value &&
           !app.document.getElementById('step-1').classList.contains('active') &&
-          !preview.value && previewLive.hidden && !optionsHint.hidden &&
+          !preview.value && !optionsHint.hidden &&
           localLinkNotice.hidden === (app.location.protocol !== 'file:') &&
           optionsLength.dataset.noticeLevel === 'error' &&
           optionsLength.getAttribute('aria-describedby').includes('options-hint'),
           'Invalid options started the exchange or generated keys');
-        optionsLength.value = '0';
+        optionsLength.value = '44';
         mappingSelect.value = 'base58';
         startButton.click();
         assert(stepAccentIs(0, 1) && stepAccentIs(1, 2) &&
@@ -299,7 +482,7 @@
           app.document.getElementById('generateSecretButton').disabled &&
           mappingSelect.matches(':disabled') && optionsLength.matches(':disabled') &&
           !optionsButton.matches(':disabled') && !resetOptionsButton.matches(':disabled') &&
-          preview.value && previewLive.hidden &&
+          preview.value &&
           optionsToggle.getAttribute('aria-expanded') === 'false',
           'Starting the exchange did not advance to key generation');
         const noticeStacks = [...app.document.querySelectorAll('.notice-stack')];
@@ -327,11 +510,140 @@
         const warningA = addTestNotice('warning', 'test-warning-a');
         const warningB = addTestNotice('warning', 'test-warning-b');
         const infoB = addTestNotice('info', 'test-info-b');
+        warningA.textContent = 'A long test warning that requires truncation on a narrow viewport.';
+        app.setNoticeVisible(warningA.id, true, [noticeField.id]);
         try {
+          const registered = addTestNotice('info', 'test-registered');
+          try {
+            app.setNoticeKey(registered, 'clipboardFailed');
+            app.setNoticeVisible(registered.id, true, [noticeField.id]);
+            assert(registered.dataset.notice === 'error' &&
+              registered.closest('.notice.error').parentElement === noticeGroup('error').querySelector('.notice-items') &&
+              registered.closest('.notice').querySelector('.notice-short').textContent === app.t('clipboardFailedShort'),
+              'The registry did not determine notice category, grouping, and summary');
+            for (const key of ['unregisteredTestNotice', 'sharingUnavailable']) {
+              let rejected = false;
+              try { app.setNoticeKey(registered, key); }
+              catch (error) { rejected = /Unregistered notice|not allowed/.test(error.message); }
+              assert(rejected && registered.dataset.noticeKey === 'clipboardFailed',
+                'An unregistered or wrong-step notice was accepted or changed the current message');
+            }
+            const strings = app.eval('translations.de');
+            strings.unregisteredTestNoticeShort = 'Unregistered';
+            try {
+              let rejected = false;
+              try { app.validateNoticeDefinitions(); }
+              catch (error) { rejected = error.message.includes('Unregistered notice'); }
+              assert(rejected, 'A new unregistered short translation was silently omitted');
+            } finally {
+              delete strings.unregisteredTestNoticeShort;
+            }
+            const definitions = app.eval('NOTICE_DEFINITIONS');
+            const allStrings = app.eval('translations');
+            definitions.incompleteTestNotice = { kind: 'info', steps: ['step-1'] };
+            try {
+              let rejected = false;
+              try { app.validateNoticeDefinitions(); }
+              catch (error) { rejected = error.message.includes('Missing notice translation'); }
+              assert(rejected, 'A registered notice without translations was accepted');
+              for (const strings of Object.values(allStrings)) {
+                strings.incompleteTestNotice = 'Detailed sample {value}.';
+                strings.incompleteTestNoticeShort = 'Short summary.';
+              }
+              rejected = false;
+              try { app.validateNoticeDefinitions(); }
+              catch (error) { rejected = error.message.includes('Missing notice sample parameter'); }
+              assert(rejected, 'A parameterized notice without review sample data was accepted');
+            } finally {
+              delete definitions.incompleteTestNotice;
+              for (const strings of Object.values(allStrings)) {
+                delete strings.incompleteTestNotice;
+                delete strings.incompleteTestNoticeShort;
+              }
+            }
+          } finally {
+            app.setNoticeVisible(registered.id, false);
+            registered.closest('.notice').remove();
+          }
+          for (const lang of ['de', 'en']) {
+            app.setLanguage(lang);
+            const strings = app.eval('translations[language]');
+            for (const key of Object.keys(strings).filter((key) => key.endsWith('Short'))) {
+              const shortText = app.t(key).toLowerCase().replace(/[.!?]$/, '');
+              const longText = app.t(key.slice(0, -5), { actual: 1567, expected: 1568, message: 'Diagnostic details' })
+                .replace(/<[^>]*>/g, '').toLowerCase();
+              assert(longText.length > shortText.length && !longText.includes(shortText),
+                `${lang}.${key} repeats the summary instead of adding details`);
+            }
+          }
+          app.setLanguage('de');
           app.showStepHint(3, 'hintSendBundle');
           assert(!app.document.querySelector('#step3-info strong'),
             'The send hint contains unnecessary emphasis');
           app.showStepHint(3, 'hintWaitKey');
+          const hintMessage = app.document.getElementById('step3-info');
+          const hintBox = hintMessage.closest('.notice');
+          const noticeFrame = document.getElementById('app');
+          const oldFrameStyle = noticeFrame.getAttribute('style');
+          noticeFrame.hidden = false;
+          const assertShortTextAlignment = () => {
+            const texts = [...noticeStack.querySelectorAll('.notice:not([hidden]) .notice-short')];
+            const left = texts[0].getBoundingClientRect().left;
+            assert(texts.length > 1 && texts.every((text) =>
+              Math.abs(text.getBoundingClientRect().left - left) < 0.5),
+              'Short texts are not aligned across notice categories');
+          };
+          try {
+            noticeFrame.style.width = '320px';
+            assertShortTextAlignment();
+            assert(warningA.closest('.notice') !== warningB.closest('.notice') &&
+              [...noticeStack.querySelectorAll('.notice:not([hidden])')].every((box) =>
+                box.querySelector('.notice-body').children.length === 1),
+              'Messages were combined into a shared box');
+            assert(!hintBox.open &&
+              hintBox.querySelector('.notice-short').textContent === 'Partner-Bundle einfügen.' &&
+              !hintMessage.checkVisibility(),
+              'A collapsed notice does not exclusively show the short text');
+            const short = hintBox.querySelector('.notice-short');
+            const style = app.getComputedStyle(short);
+            const collapsedHeight = hintBox.getBoundingClientRect().height;
+            const collapsedShort = short.getBoundingClientRect();
+            assert(collapsedHeight > 0 &&
+              collapsedHeight <= 2 * parseFloat(app.getComputedStyle(app.document.documentElement).fontSize),
+              'Collapsed notices are not compact');
+            assert(style.whiteSpace === 'nowrap' && style.textOverflow === 'ellipsis' &&
+              style.overflowX === 'hidden' &&
+              warningA.closest('.notice').querySelector('.notice-short').scrollWidth >
+                warningA.closest('.notice').querySelector('.notice-short').clientWidth &&
+              app.document.documentElement.scrollWidth <= app.document.documentElement.clientWidth,
+              'Narrow notices did not stay on one line without overflow');
+            hintBox.querySelector('summary').click();
+            assert(hintBox.open && hintMessage.checkVisibility() && short.checkVisibility(),
+              'Expanding a notice did not show details alongside its summary');
+            const expandedShort = short.getBoundingClientRect();
+            assert(Math.abs(hintBox.querySelector('summary').getBoundingClientRect().height - collapsedHeight) < 0.5 &&
+              ['left', 'top', 'width', 'height'].every((property) =>
+                Math.abs(expandedShort[property] - collapsedShort[property]) < 0.5) &&
+              short.textContent === 'Partner-Bundle einfügen.',
+              'Expanding a notice changed its compact summary layout or text');
+            assertShortTextAlignment();
+            hintMessage.click();
+            assert(!hintBox.open, 'Clicking the long text did not collapse its box');
+            hintBox.querySelector('summary').click();
+            app.setLanguage('en');
+            assertShortTextAlignment();
+            assert(hintBox.open && short.textContent === "Paste your partner's bundle." &&
+              hintMessage.textContent.includes("partner's"),
+              'Localization lost expansion state or failed to update both texts');
+            app.setLanguage('de');
+            app.clearStepHint(3);
+            assert(hintBox.hidden && !hintBox.open, 'Hiding a notice did not clear its expanded state');
+            app.showStepHint(3, 'hintWaitKey');
+          } finally {
+            noticeFrame.hidden = true;
+            if (oldFrameStyle === null) noticeFrame.removeAttribute('style');
+            else noticeFrame.setAttribute('style', oldFrameStyle);
+          }
           const headingStyle = app.getComputedStyle(noticeGroup('info').querySelector('.notice-heading'));
           const strongStyle = app.getComputedStyle(app.document.querySelector('#step3-info strong'));
           const sizeRatio = parseFloat(headingStyle.fontSize) / parseFloat(strongStyle.fontSize);
@@ -340,9 +652,9 @@
             'The notice heading is not slightly larger and at least as bold as emphasized text');
           app.showStepHint(3, 'peerBundleFormatValid');
           assert(noticeField.dataset.noticeLevel === 'warning' &&
-            noticeGroup('warning').querySelector('.notice-heading').textContent === 'Warnungen' &&
-            noticeGroup('info').querySelector('.notice-heading').textContent === 'Hinweise',
-            'Warning and info notices did not coexist with plural headings and warning priority');
+            noticeGroup('warning').querySelector('.notice-heading').textContent === 'Warnung' &&
+            noticeGroup('info').querySelector('.notice-heading').textContent === 'Hinweis',
+            'Independent warning and info notices did not coexist with warning priority');
           const descriptions = noticeField.getAttribute('aria-describedby');
           app.setNoticeVisible(warningA.id, true, [noticeField.id]);
           assert(noticeField.getAttribute('aria-describedby') === descriptions,
@@ -355,6 +667,13 @@
           }
           assert(invalidFieldRejected, 'An unknown notice field was silently accepted');
           app.showErrorBox('step3-hint-box', app.localizedError('invalidBundleFormat'), [noticeField.id]);
+          const rawError = 'Unexpected failure with diagnostic details.';
+          app.showErrorBox('step1-hint-box', new Error(rawError));
+          const rawErrorMessage = app.document.getElementById('step1-hint-box');
+          assert(rawErrorMessage.textContent.includes(rawError) &&
+            rawErrorMessage.textContent.includes('Fehlersuche') &&
+            rawErrorMessage.closest('.notice').querySelector('.notice-short').textContent === 'Aktion fehlgeschlagen.',
+            'An unexpected error lost its full diagnostic text or concise summary');
           app.showErrorBox('step1-hint-box', app.localizedError('keyNotReady'));
           for (const item of [warningA, infoB, app.document.getElementById('step1-hint-box')]) {
             const strong = app.document.createElement('strong');
@@ -371,17 +690,21 @@
             ['step3-hint-box', 'step3-info', 'test-warning-a'].every((id) =>
               noticeField.getAttribute('aria-describedby').split(' ').includes(id)),
             'An error displaced other categories or did not take field priority');
-          const boxStyles = ['error', 'warning', 'info'].map((kind) => app.getComputedStyle(noticeGroup(kind)));
-          assert(['paddingTop', 'paddingLeft', 'borderLeftWidth', 'borderRadius', 'fontSize', 'gap', 'display', 'flexDirection']
+          const visibleKinds = [...noticeStack.querySelectorAll('.notice:not([hidden])')]
+            .map((box) => ['error', 'warning', 'info'].indexOf(box.querySelector('[data-notice]').dataset.notice));
+          assert(visibleKinds.every((kind, index) => index === 0 || visibleKinds[index - 1] <= kind),
+            'Individual boxes are not ordered error, warning, info');
+          const boxStyles = ['error', 'warning', 'info'].map((kind) => app.getComputedStyle(noticeGroup(kind).querySelector('.notice:not([hidden])')));
+          assert(['borderLeftWidth', 'borderRadius', 'fontSize', 'display']
             .every((property) => boxStyles.every((style) => style[property] === boxStyles[0][property])) &&
             new Set(boxStyles.map((style) => style.borderLeftColor)).size === 3 &&
             app.getComputedStyle(noticeField).borderTopColor === boxStyles[0].borderLeftColor,
             'The notice categories do not share a layout or the field color differs');
           app.setLanguage('en');
-          assert(noticeGroup('error').querySelector('.notice-heading').textContent === 'Errors' &&
-            noticeGroup('warning').querySelector('.notice-heading').textContent === 'Warnings' &&
-            noticeGroup('info').querySelector('.notice-heading').textContent === 'Notices',
-            'Plural notice headings were not localized');
+          assert(noticeGroup('error').querySelector('.notice-heading').textContent === 'Error' &&
+            noticeGroup('warning').querySelector('.notice-heading').textContent === 'Warning' &&
+            noticeGroup('info').querySelector('.notice-heading').textContent === 'Notice',
+            'Individual notice headings were not localized');
           app.showStepHint(3, 'peerBundleFormatValid', 50);
           await new Promise((resolve) => setTimeout(resolve, 100));
           assert(app.document.getElementById('step3-info').hidden &&
@@ -414,7 +737,7 @@
           app.clearStepHint(3);
           for (const item of [warningA, warningB, infoB]) {
             app.setNoticeVisible(item.id, false);
-            item.remove();
+            item.closest('.notice').remove();
           }
           app.setLanguage('de');
         }
@@ -432,7 +755,7 @@
           app.eval('appState.locks.publicKeyLocked') &&
           app.document.getElementById('lockPublicKeyButton').disabled &&
           !app.document.getElementById('copyPublicBundleButton').disabled &&
-          app.document.getElementById('step2-info').textContent === 'Sende dein Public Bundle an deinen Partner.' &&
+          app.document.getElementById('step2-info').textContent === app.t('hintSendBundleValidated') &&
           app.document.getElementById('step-1').classList.contains('active') &&
           !app.document.getElementById('myCiphertextOut').value,
           'Valid input did not lock both bundles and enable the action without advancing');
@@ -454,7 +777,7 @@
           'Partner input was not locked while waiting for the local bundle');
         await app.initMyKeys();
         assert(app.eval('appState.locks.publicKeyLocked') && !earlyGenerateButton.disabled &&
-          app.document.getElementById('step2-info').textContent === 'Sende dein Public Bundle an deinen Partner.',
+          app.document.getElementById('step2-info').textContent === app.t('hintSendBundleValidated'),
           'The local bundle was not locked when generation finished');
         app.resetFromStep(1);
         const frozenPreview = preview.value;
@@ -462,10 +785,10 @@
         app.refreshOptionsPreview();
         app.eval('entropyPool.absorb(new Uint8Array([2]))');
         await new Promise((resolve) => setTimeout(resolve, 550));
-        assert(preview.value === frozenPreview && previewLive.hidden,
+        assert(preview.value === frozenPreview,
           'The completed options preview resumed after opening or entropy changes');
         optionsToggle.click();
-        assert(app.document.querySelector('label[for="maxLength"]').textContent === 'Zeichenanzahl (0 = alle)' &&
+        assert(app.document.querySelector('label[for="maxLength"]').textContent === 'Zeichenanzahl' &&
           !app.document.getElementById('characterMapping') &&
           app.document.querySelector('[data-i18n="yourPassword"]').textContent === 'Gemeinsames Geheimnis' &&
           app.document.querySelector('[data-i18n="copyPassword"]').textContent === 'Geheimnis kopieren',
@@ -530,19 +853,33 @@
         rejects(encodeBytes(raw.slice(0, -1)), 'invalidBundleFormat');
         rejects(encodeBytes(new Uint8Array([...raw, 0])), 'invalidBundleFormat');
         const counters = [...app.document.querySelectorAll('[data-character-count-for]')];
-        assert(counters.length === 7 && counters.every((item) =>
+        assert(counters.length === 9 && counters.every((item) =>
           item.parentElement.previousElementSibling?.id === item.dataset.characterCountFor &&
-          (item.dataset.characterCountFor === 'secretPreview' || item.parentElement.querySelector('button')) &&
           app.getComputedStyle(item.parentElement).display === 'flex' &&
           app.getComputedStyle(item.parentElement).alignItems === 'flex-start' &&
-          app.getComputedStyle(item).textAlign === 'right'), 'Output actions are not below their fields');
+          app.getComputedStyle(item).textAlign === 'right') &&
+          [...app.document.querySelectorAll('[data-control="input"], [data-control="output"], [data-control="preview"]')]
+            .every((control) => {
+              const heading = control.querySelector('.field-heading');
+              const label = heading.querySelector('label');
+              const labelText = label.querySelector('.field-label-text');
+              return heading.querySelector('label').htmlFor === control.querySelector('textarea').id &&
+                label.title === labelText.textContent &&
+                app.getComputedStyle(labelText).whiteSpace === 'nowrap' &&
+                app.getComputedStyle(labelText).textOverflow === 'ellipsis' &&
+                heading.querySelector('.field-description').textContent &&
+                app.getComputedStyle(heading).display === 'grid' &&
+                app.getComputedStyle(heading.querySelector('.field-description')).textAlign === 'right' &&
+                !control.querySelector('.output-actions label, .output-actions .field-description');
+            }),
+          'Field labels, data descriptions, lengths, or actions are not arranged consistently');
         const counter = app.document.querySelector('[data-character-count-for="myCiphertextOut"]');
         app.displayElement('myCiphertextOut', 'abc');
-        assert(counter.textContent === '3 Zeichen', 'Output count was not updated');
+        assert(counter.textContent === '2 Bytes · 3 Zeichen', 'Unpadded Base64 data length was not updated');
         app.setLanguage('en');
         checkMappingOptions('.', 'bits/char');
-        assert(shareHeading.textContent === 'Share exchange options' &&
-          bundleHeading.textContent === 'Automatic generation' &&
+        assert(app.document.getElementById('options-title').textContent === 'Configure exchange' &&
+          shareHeading.textContent === 'Share configuration' &&
           bundleLabel.textContent === 'Your public bundle' &&
           partnerBundleLabel.textContent === "Partner's public bundle" &&
           app.document.querySelector('[data-i18n="prepareCiphertext"]').textContent === 'Lock partial secret' &&
@@ -554,12 +891,15 @@
           app.document.querySelector('[data-i18n="sasTitle"]').textContent === 'fingerprint:',
           'SAS tooltip was not translated');
         assert(mappingSelect.value === 'base58', 'Language change altered the selected mapping');
-        assert(app.document.querySelector('label[for="maxLength"]').textContent === 'Number of characters (0 = all)' &&
-          app.document.querySelector('label[for="secretPreview"]').textContent === 'Example shared secret' &&
-          previewCount.textContent === `${preview.value.length} characters` &&
+        assert(app.document.querySelector('label[for="maxLength"]').textContent === 'Number of characters' &&
+          previewLabelText() === 'Preview: secret representation' &&
+          previewCount.textContent.endsWith(` · ${preview.value.length} characters`) &&
           app.document.querySelector('[data-i18n="yourPassword"]').textContent === 'Shared secret' &&
           app.document.querySelector('[data-i18n="copyPassword"]').textContent === 'Copy secret',
           'The character-count label was not translated');
+        assert(previewExample.textContent === 'Preview:' &&
+          previewTooltip.textContent === 'Not suitable for sending over insecure channels.',
+          'The preview tooltip was not translated');
         assert(stepResets.every((button) => button.textContent === 'Reset step' &&
           button.title === 'Resets this step and all following steps.' &&
           button.getAttribute('aria-label').includes('all following steps')) &&
@@ -580,10 +920,12 @@
         assert(!app.document.querySelector('#step-2').textContent.includes(
           'The ciphertext can change until locked.'),
           'The removed ciphertext warning is still shown in English');
-        app.displayElement('myCiphertextOut', 'a');
-        assert(counter.textContent === '1 character', 'Output count was not localized');
+        app.displayElement('myCiphertextOut', 'AQ==');
+        assert(counter.textContent === '1 byte · 4 characters', 'Padded Base64 data length was not localized');
+        app.displayElement('myCiphertextOut', '!');
+        assert(counter.textContent === '1 character · invalid Base64', 'Invalid Base64 acquired a decoded length');
         app.clearElementById('myCiphertextOut');
-        assert(counter.textContent === '0 characters', 'Output count was not cleared');
+        assert(counter.textContent === '0 bytes · 0 characters', 'Output count was not cleared');
 
         const keyCopyButtons = [...app.document.querySelectorAll('#step-1 [data-copy-when-fixed]')];
         const ciphertextCopyButton = app.document.getElementById('copyCiphertextButton');
@@ -670,8 +1012,7 @@
               linkedApp.document.getElementById('maxLength').value === '64' &&
               linkedApp.document.getElementById('alphabetSelect').matches(':disabled') &&
               linkedApp.document.getElementById('maxLength').matches(':disabled') &&
-              linkedResetButton.disabled && linkedBundle.value &&
-              linkedApp.document.getElementById('previewLive').hidden,
+              linkedResetButton.disabled && linkedBundle.value,
               'The complete options link did not start the exchange with locked options');
             const originalLinkedBundle = linkedBundle.value;
             linkedResetButton.click();
@@ -702,33 +1043,42 @@
               'Copied link retained unrelated URL data');
             const lengthOnlyUrl = new URL(sharedUrl.href);
             lengthOnlyUrl.searchParams.delete('mapping');
+            lengthOnlyUrl.searchParams.set('length', '8');
             await loadOptionsFrame(lengthOnlyUrl.href);
             const partialApp = optionsFrame.contentWindow;
             assert(partialApp.document.getElementById('step-0').classList.contains('active') &&
               partialApp.document.getElementById('alphabetSelect').value === 'ascii94' &&
-              partialApp.document.getElementById('maxLength').value === '64' &&
+              partialApp.document.getElementById('maxLength').value === '8' &&
               !partialApp.document.getElementById('resetOptionsButton').disabled,
               'A length-only link started automatically or did not use the default mapping');
+            partialApp.document.getElementById('alphabetSelect').value = 'hex';
+            partialApp.document.getElementById('alphabetSelect')
+              .dispatchEvent(new partialApp.Event('change', { bubbles: true }));
+            assert(partialApp.document.getElementById('maxLength').value === '8',
+              'A valid explicit link count was replaced when changing mappings');
             partialApp.startExchange();
             partialApp.document.getElementById('resetOptionsButton').click();
             assert(partialApp.document.getElementById('step-0').classList.contains('active') &&
-              !partialApp.document.getElementById('alphabetSelect').matches(':disabled'),
+              !partialApp.document.getElementById('alphabetSelect').matches(':disabled') &&
+              partialApp.document.getElementById('maxLength').value === '8',
               'A partial options link prevented a normal reset');
             const mappingOnlyUrl = new URL(sharedUrl.href);
             mappingOnlyUrl.searchParams.delete('length');
             await loadOptionsFrame(mappingOnlyUrl.href);
             assert(optionsFrame.contentWindow.document.getElementById('step-0').classList.contains('active') &&
               optionsFrame.contentWindow.document.getElementById('alphabetSelect').value === 'hex' &&
+              optionsFrame.contentWindow.document.getElementById('maxLength').value === '64' &&
               !optionsFrame.contentWindow.document.getElementById('resetOptionsButton').disabled,
               'A mapping-only link started automatically');
             const zeroLengthUrl = new URL(sharedUrl.href);
             zeroLengthUrl.searchParams.set('length', '0');
             await loadOptionsFrame(zeroLengthUrl.href);
-            assert(optionsFrame.contentWindow.document.getElementById('step-1').classList.contains('active') &&
-              optionsFrame.contentWindow.document.getElementById('maxLength').value === '0' &&
-              optionsFrame.contentWindow.document.getElementById('resetOptionsButton').disabled,
-              'A complete link with zero length did not start automatically');
-            for (const invalidLength of ['', '-1']) {
+            assert(optionsFrame.contentWindow.document.getElementById('step-0').classList.contains('active') &&
+              optionsFrame.contentWindow.document.getElementById('maxLength').value !== '0' &&
+              optionsFrame.contentWindow.document.getElementById('options-hint').classList.contains('error') &&
+              !optionsFrame.contentWindow.document.getElementById('resetOptionsButton').disabled,
+              'A complete link with zero length was not rejected');
+            for (const invalidLength of ['', '-1', '65']) {
               const invalidUrl = new URL(sharedUrl.href);
               invalidUrl.searchParams.set('length', invalidLength);
               await loadOptionsFrame(invalidUrl.href);
@@ -752,7 +1102,7 @@
             optionsFrame.contentWindow.document.getElementById('resetOptionsButton').click();
             assert(optionsFrame.contentWindow.document.getElementById('alphabetSelect').value === '' &&
               optionsFrame.contentWindow.document.getElementById('options-hint').classList.contains('error') &&
-              optionsFrame.contentWindow.document.getElementById('previewLive').hidden &&
+              !optionsFrame.contentWindow.document.getElementById('secretPreview').value &&
               optionsFrame.contentWindow.document.getElementById('step-0').classList.contains('active'),
               'Resetting an invalid link did not restore its invalid state');
           } finally {
@@ -764,7 +1114,7 @@
           await app.copyOptionsLink(optionsButton);
           assert(!copied && optionsHint.classList.contains('error'),
             'Invalid options were copied without an error');
-          optionsLength.value = '0';
+          optionsLength.value = '44';
           mappingSelect.value = 'base58';
           copy = async () => { throw new Error('Clipboard denied'); };
           await app.copyOptionsLink(optionsButton);
@@ -772,15 +1122,15 @@
           optionsLength.value = '-1';
           app.updateFormatOptions();
           assert(optionsHint.classList.contains('error') && optionsCopyHint.classList.contains('error') &&
-            app.document.querySelector('#step-0 [data-notice-group="error"] .notice-heading').textContent === 'Errors',
+            app.document.querySelector('#step-0 [data-notice-group="error"] .notice-heading').textContent === 'Error',
             'Independent option and clipboard errors did not coexist');
-          optionsLength.value = '0';
+          optionsLength.value = '44';
           app.updateFormatOptions();
           assert(optionsCopyHint.classList.contains('error'),
             'Correcting options removed an unrelated clipboard error');
           copy = async (value) => { copied = value; };
           await app.copyOptionsLink(optionsButton);
-          assert(!optionsCopyHint.classList.contains('error') && new URL(copied).searchParams.get('length') === '0',
+          assert(!optionsCopyHint.classList.contains('error') && new URL(copied).searchParams.get('length') === '44',
             'Options-link copy did not recover from an error');
           let finishOptionsCopy;
           delete optionsButton.dataset.copyFeedback;
@@ -793,7 +1143,7 @@
           assert(optionsCopyHint.classList.contains('error') &&
             !optionsButton.hasAttribute('data-copy-feedback'),
             'Changed options were presented as a successfully copied current link');
-          optionsLength.value = '0';
+          optionsLength.value = '44';
           app.updateFormatOptions();
           copy = async (value) => { copied = value; };
           await app.copyOptionsLink(optionsButton);
@@ -819,7 +1169,7 @@
             stepAccentIs(1, 2) &&
             !app.document.getElementById('publicBundleDraft').hidden &&
             app.document.getElementById('lockPublicKeyButton').disabled &&
-            bundleInfo.textContent.includes('Send') &&
+            bundleInfo.textContent === app.t('hintSendBundle') &&
             !copyBundleButton.matches(':disabled') && generateButton.disabled &&
             keyCopyButtons.every((button) => !button.hidden && !button.disabled),
             'Locking did not retain the field and enable its copy buttons');
@@ -878,7 +1228,7 @@
           if (clipboardDescriptor) Object.defineProperty(app.navigator, 'clipboard', clipboardDescriptor);
           else delete app.navigator.clipboard;
         }
-        assert(step1Bundle.value && bundleCounter.textContent === '2176 characters',
+        assert(step1Bundle.value && bundleCounter.textContent === '1632 bytes · 2176 characters',
           'The fixed bundle or its count is missing');
         const retainedFixedBundle = step1Bundle.value;
         app.goToStep(4);
@@ -893,7 +1243,7 @@
         app.document.getElementById('sasFingerprint').textContent = 'old fingerprint';
         app.resetFromStep(1);
         assert(step1Bundle.value && futureTextareas().every((field) => !field.value) &&
-          bundleCounter.textContent === '2176 characters' &&
+          bundleCounter.textContent === '1632 bytes · 2176 characters' &&
           app.document.getElementById('sasFingerprint').textContent === '____-____',
           'Resetting to step 1 did not clear future steps');
         app.lockPublicKey();
@@ -915,21 +1265,25 @@
           'Untouched input started in an error state');
         enterPeerBundle('!');
         assert(peerInput.getAttribute('aria-invalid') === 'true' &&
+          app.document.querySelector('[data-character-count-for="peerPublicBundleIn"]').textContent ===
+            '1 character · invalid Base64' &&
           !peerInput.readOnly &&
           app.getComputedStyle(peerInput).borderTopColor === 'rgb(211, 47, 47)' &&
-          step2Hint.classList.contains('error') && step2Hint.textContent.includes('Invalid public bundle') &&
+          step2Hint.classList.contains('error') && step2Hint.textContent === app.t('invalidBundleFormat') &&
           stepAccentIs(1, 0),
           'Invalid input did not show a field error');
         app.setLanguage('de');
-        assert(step2Hint.textContent.includes('Ungültiges Public Bundle'),
+        assert(step2Hint.textContent === app.t('invalidBundleFormat'),
           'Input error was not translated');
         enterPeerBundle('  ');
         assert(peerInput.getAttribute('aria-invalid') === 'true' &&
-          step2Hint.textContent.includes('Partner Public Key erforderlich'),
+          app.document.querySelector('[data-character-count-for="peerPublicBundleIn"]').textContent ===
+            '0 Bytes · 2 Zeichen' &&
+          step2Hint.textContent === app.t('peerKeyRequired'),
           'Cleared input did not show the required-field error');
 
         enterPeerBundle(encodeBytes(new Uint8Array(1632).fill(255)));
-        assert(peerInput.readOnly && !generateButton.disabled && step2Info.textContent.includes('Format'),
+        assert(peerInput.readOnly && !generateButton.disabled && step2Info.textContent === app.t('peerBundleFormatValid'),
           'A correctly sized bundle was not format-validated');
         await app.generateSecret();
         assert(!peerInput.readOnly && !generateButton.disabled && step2Hint.classList.contains('error') &&
@@ -969,7 +1323,7 @@
           enterPeerBundle(`  ${base64.slice(0, 40)}\n${base64.slice(40)}  `);
           assert(processCalls === 0 && peerInput.readOnly && !generateButton.disabled &&
             app.document.getElementById('step-1').classList.contains('active') &&
-            step2Info.textContent.includes('Format') && !step2Hint.classList.contains('error'),
+            step2Info.textContent === app.t('peerBundleFormatValid') && !step2Hint.classList.contains('error'),
             'Valid input did not lock the field, enable the action and show the format-validation message');
           await new Promise((resolve) => setTimeout(resolve, 2100));
           assert(step2Info.hidden && !generateButton.disabled,
@@ -1010,7 +1364,7 @@
             !app.document.getElementById('ciphertextDraft').hidden &&
             app.document.getElementById('lockCiphertextButton').disabled &&
             !peerCiphertext.matches(':disabled') &&
-            app.document.getElementById('step4-info').textContent.includes('Sende') &&
+            app.document.getElementById('step4-info').textContent === app.t('hintSendCiphertext') &&
             !app.document.querySelector('#step4-info strong') &&
             !ciphertextCopyButton.hidden && !ciphertextCopyButton.disabled,
             'Locking did not retain the partial secret and enable copying');
@@ -1106,6 +1460,12 @@
 
         const frame = document.getElementById('app');
         frame.hidden = false;
+        optionsToggle.click();
+        previewExample.focus();
+        assert(app.getComputedStyle(previewTooltip).visibility === 'visible',
+          'The preview tooltip did not appear on keyboard focus');
+        previewExample.blur();
+        optionsToggle.click();
         const originalScrollIntoView = app.Element.prototype.scrollIntoView;
         const scrolls = [];
         app.Element.prototype.scrollIntoView = function (options) {
@@ -1170,6 +1530,7 @@
           app.goToStep(5);
           app.eval('appState.secrets').sasDigest = sasTestDigest;
           app.updateSASFingerprint();
+          sasSection.closest('.notice').querySelector('summary').click();
           sasTrigger.focus();
           assert(app.getComputedStyle(sasTooltip).visibility === 'visible',
             'SAS tooltip did not appear on keyboard focus');
@@ -1249,7 +1610,7 @@
         await app.copyText('finalPasswordOut', earlyCopyPassword);
         const copyPasswordError = app.document.getElementById('copy-error-finalPasswordOut');
         assert(resultHint.classList.contains('error') && copyPasswordError.classList.contains('error') &&
-          app.document.querySelector('#step-2 [data-notice-group="error"] .notice-heading').textContent === 'Errors',
+          app.document.querySelector('#step-2 [data-notice-group="error"] .notice-heading').textContent === 'Error',
           'Input and copy errors did not coexist in the same step');
         try {
           Object.defineProperty(app.navigator, 'clipboard', {
@@ -1266,7 +1627,7 @@
           else delete app.navigator.clipboard;
         }
         app.setLanguage('de');
-        assert(resultHint.textContent.includes('Ungültiges verschlüsseltes Teilgeheimnis'),
+        assert(resultHint.textContent === app.t('invalidCiphertextFormat'),
           'The invalid Base64 error was not translated');
         app.setLanguage('en');
         enterPeerCiphertext(app, encodeBytes(new Uint8Array(1567)));
@@ -1373,9 +1734,13 @@
         const expectedHex = Array.from(rawSecret, (byte) => byte.toString(16).padStart(2, '0')).join('');
         assert(rawSecret.length === 32 && passwordOutput.value === expectedHex && expectedHex.length === 64,
           'The complete 32-byte shared secret is not displayed as 64 hex characters');
+        const passwordCount = app.document.querySelector('[data-character-count-for="finalPasswordOut"]');
+        assert(passwordCount.textContent === '32 bytes · 64 characters',
+          'The complete secret did not show its actual byte count');
         maxLength.value = '8';
         maxLength.dispatchEvent(new app.Event('change', { bubbles: true }));
         assert(passwordOutput.value === expectedHex.slice(0, 8) &&
+          passwordCount.textContent === '4 bytes · 8 characters' &&
           !app.document.getElementById('characterMapping'),
           'Changing the mapping and length did not update the password or remove the preview');
         const validFingerprint = app.document.getElementById('sasFingerprint').textContent;
@@ -1389,7 +1754,7 @@
         assert(passwordOutput.value === expectedHex.slice(0, 8) && !sasSection.hidden &&
           app.document.getElementById('sasFingerprint').textContent === validFingerprint,
           'Corrected options did not restore the result');
-        maxLength.value = '0';
+        maxLength.value = '44';
         alphabetSelect.value = 'base58';
         alphabetSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
 
@@ -1499,6 +1864,9 @@
                 const selector = target.document.getElementById('alphabetSelect');
                 selector.value = format;
                 selector.dispatchEvent(new target.Event('change', { bubbles: true }));
+                const lengthField = target.document.getElementById('maxLength');
+                lengthField.value = String(target.getDefaultCharacterCount(format));
+                lengthField.dispatchEvent(new target.Event('change', { bubbles: true }));
               }
               assert(app.document.getElementById('sasFingerprint').textContent === fingerprint &&
                 app.document.getElementById('sasFingerprint').textContent ===
@@ -1520,7 +1888,7 @@
                 `Partners produced different shortened ${format} outputs`);
               for (const target of [app, partner]) {
                 const lengthField = target.document.getElementById('maxLength');
-                lengthField.value = '0';
+                lengthField.value = String(target.getDefaultCharacterCount(format));
                 lengthField.dispatchEvent(new target.Event('change', { bubbles: true }));
               }
             }
@@ -1541,7 +1909,7 @@
             futureTextareas().every((field) => !field.value) &&
             sasSection.hidden &&
             !app.eval('appState.secrets.rawPassword') && mappingSelect.matches(':disabled') &&
-            preview.value === frozenPreview && previewLive.hidden,
+            preview.value === frozenPreview,
             'Starting again did not clear the exchange and retain the frozen options');
           await assertMatchingExchange(false);
           const retainedBundle = step1Bundle.value;
@@ -1589,16 +1957,123 @@
             'Resetting step 1 did not reset the exchange');
           resetOptionsButton.click();
           assert(app.document.getElementById('step-0').classList.contains('active') &&
-            mappingSelect.value === 'ascii94' && optionsLength.value === '0' &&
+            mappingSelect.value === 'ascii94' && optionsLength.value === '40' &&
             !mappingSelect.matches(':disabled') && !optionsLength.matches(':disabled') &&
             !step1Bundle.value && futureTextareas().every((field) => !field.value) &&
-            preview.value && !previewLive.hidden,
+            preview.value,
             'Reset options did not restore defaults and resume the preview');
           const resumedPreview = preview.value;
           app.eval('entropyPool.absorb(new Uint8Array([3]))');
           await waitFor(() => preview.value !== resumedPreview, 'Preview did not resume after resetting options');
         } finally {
           partnerFrame.remove();
+        }
+
+        const reviewFrame = document.createElement('iframe');
+        reviewFrame.hidden = true;
+        try {
+          const loaded = new Promise((resolve, reject) => {
+            reviewFrame.addEventListener('load', resolve, { once: true });
+            reviewFrame.addEventListener('error', () => reject(new Error('Notice gallery failed to load')), { once: true });
+          });
+          reviewFrame.src = '../reviews/notices.html';
+          document.body.append(reviewFrame);
+          await loaded;
+          const review = reviewFrame.contentWindow;
+          const steps = [...review.document.querySelectorAll('.step-item')];
+          const boxes = [...review.document.querySelectorAll('.notice')];
+          const appFrame = document.getElementById('app');
+          const originalAppStyle = appFrame.getAttribute('style');
+          appFrame.hidden = false;
+          reviewFrame.hidden = false;
+          try {
+            for (const width of [320, 1000]) {
+              appFrame.style.width = `${width}px`;
+              reviewFrame.style.width = `${width}px`;
+              const appWidth = app.document.querySelector('.step-item').getBoundingClientRect().width;
+              assert(appWidth > 0 && steps.every((step) =>
+                Math.abs(step.getBoundingClientRect().width - appWidth) < 0.5),
+                `Review steps differ from application width at ${width}px`);
+            }
+          } finally {
+            appFrame.hidden = true;
+            reviewFrame.hidden = true;
+            if (originalAppStyle === null) appFrame.removeAttribute('style');
+            else appFrame.setAttribute('style', originalAppStyle);
+          }
+          const definitions = app.eval('NOTICE_DEFINITIONS');
+          const registeredSteps = app.eval('NOTICE_STEPS');
+          assert(steps.length === app.document.querySelectorAll('.step-item').length &&
+            steps.length === registeredSteps.length &&
+            steps.every((step, index) => {
+              const expected = Object.entries(definitions)
+                .filter(([, definition]) => definition.steps.includes(registeredSteps[index].id));
+              const messages = [...step.querySelectorAll('[data-notice-key]')];
+              return messages.length === expected.length && expected.every(([key, definition]) =>
+                messages.some((message) => message.dataset.noticeKey === key && message.dataset.notice === definition.kind));
+            }) &&
+            boxes.every((box) => !box.hidden && !box.open),
+            'The notice gallery did not show every variant collapsed in three test steps');
+          const shownKeys = new Set([...review.document.querySelectorAll('[data-notice-key]')]
+            .map((message) => message.dataset.noticeKey));
+          const expectedKeys = Object.keys(app.eval('translations.de'))
+            .filter((key) => key.endsWith('Short')).map((key) => key.slice(0, -5));
+          assert(expectedKeys.every((key) => shownKeys.has(key)) && shownKeys.size === expectedKeys.length &&
+            steps[0].querySelector('[data-notice-key="sharingRequiresWebUrl"]') &&
+            steps[1].querySelector('[data-notice-key="peerBundleFormatValid"]') &&
+            steps[2].querySelector('[data-notice-key="sasNotice"]'),
+            'The notice gallery omitted a message or placed a step-specific message incorrectly');
+          const lengthMessage = review.document.querySelector('[data-notice-key="invalidCiphertextLength"]');
+          assert(lengthMessage.textContent.includes('1567') && lengthMessage.textContent.includes('1568'),
+            'The notice gallery did not render sample translation parameters');
+          review.document.getElementById('collapseNotices').click();
+          assert(boxes.every((box) => !box.open), 'Collapsing all review boxes failed');
+          const reviewLanguage = review.document.getElementById('reviewLanguage');
+          reviewLanguage.value = 'en';
+          reviewLanguage.dispatchEvent(new review.Event('change'));
+          assert(review.document.documentElement.lang === 'en' &&
+            boxes.every((box) => !box.open) &&
+            steps[0].querySelector('.notice-heading').textContent === 'Error' &&
+            review.document.querySelector('[data-notice-key="sasNotice"] p').textContent === review.t('sasNotice') &&
+            review.document.querySelector('[data-notice-key="noticeUnexpected"]').textContent.includes('Test failure'),
+            'The notice gallery did not translate details while preserving collapsed boxes');
+          review.document.getElementById('expandNotices').click();
+          assert(boxes.every((box) => box.open), 'Expanding all review boxes failed');
+          const reviewToggle = steps[0].querySelector('.step-header');
+          reviewToggle.click();
+          assert(steps[0].dataset.expanded === 'false' && reviewToggle.getAttribute('aria-expanded') === 'false',
+            'A test step did not collapse independently');
+          review.document.getElementById('expandNotices').click();
+          assert(steps.every((step) => step.dataset.expanded === 'true') &&
+            boxes.every((box) => box.open),
+            'Expanding all review boxes left a test step collapsed');
+          const reviewDefinitions = review.eval('NOTICE_DEFINITIONS');
+          const reviewTranslations = review.eval('translations');
+          reviewDefinitions.newReviewNotice = {
+            kind: 'warning', steps: ['step-2'], sampleParams: { value: 7 },
+          };
+          for (const lang of ['de', 'en']) {
+            reviewTranslations[lang].newReviewNotice = 'Additional explanation with sample {value}.';
+            reviewTranslations[lang].newReviewNoticeShort = 'New registered message.';
+          }
+          try {
+            review.initializeNoticeReview();
+            const added = review.document.querySelector('[data-notice-key="newReviewNotice"]');
+            assert(added && added.dataset.notice === 'warning' &&
+              added.closest('.step-item').dataset.noticeStep === 'step-2' &&
+              added.textContent.includes('sample 7') &&
+              review.document.querySelectorAll('.notice').length === boxes.length + 1,
+              'A newly registered notice did not appear automatically in the review step with its sample data');
+          } finally {
+            delete reviewDefinitions.newReviewNotice;
+            for (const lang of ['de', 'en']) {
+              delete reviewTranslations[lang].newReviewNotice;
+              delete reviewTranslations[lang].newReviewNoticeShort;
+            }
+            review.initializeNoticeReview();
+          }
+        } finally {
+          reviewFrame.remove();
         }
 
         result.dataset.status = 'passed';

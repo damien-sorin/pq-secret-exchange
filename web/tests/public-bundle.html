@@ -176,7 +176,7 @@
         const optionsButton = app.document.getElementById('copyOptionsLinkButton');
         const shareButton = app.document.getElementById('shareOptionsLinkButton');
         const shareError = app.document.getElementById('options-share-hint');
-        const shareUnavailable = app.document.getElementById('options-share-unavailable');
+        const sharingExplanation = app.document.getElementById('sharingExplanation');
         const shareDescriptors = ['share', 'canShare'].map((name) =>
           Object.getOwnPropertyDescriptor(app.navigator, name));
         const originalLength = optionsLength.value;
@@ -185,19 +185,24 @@
         try {
           Object.defineProperty(app.navigator, 'share', { configurable: true, value: undefined });
           app.updateOptionsShareUI();
-          assert(shareButton.disabled && !shareUnavailable.hidden &&
-            shareButton.getAttribute('aria-describedby') === shareUnavailable.id && !optionsButton.disabled,
-            'Unsupported sharing did not explain the disabled button or disabled copying');
+          assert(shareButton.hidden && shareButton.disabled && sharingExplanation.hidden &&
+            !app.document.getElementById('options-share-unavailable') && !optionsButton.disabled,
+            'Unsupported sharing was not hidden or disabled copying');
+          app.setExplanationsVisible(true);
+          assert(!sharingExplanation.hidden &&
+            !sharingExplanation.querySelector('[data-sharing-reason="sharingBrowserRestriction"]').hidden,
+            'Unsupported sharing was not explained at the end of the explanations');
+          app.setExplanationsVisible(false);
           Object.defineProperty(app.navigator, 'share', {
             configurable: true,
             value: async (data) => { shareCalls++; sharedData = data; },
           });
           Object.defineProperty(app.navigator, 'canShare', { configurable: true, value: () => false });
           app.updateOptionsShareUI();
-          assert(shareButton.disabled && !shareUnavailable.hidden, 'Unsupported link sharing remained enabled');
+          assert(shareButton.hidden && shareButton.disabled, 'Unsupported link sharing remained visible');
           Object.defineProperty(app.navigator, 'canShare', { configurable: true, value: () => true });
           app.updateOptionsShareUI();
-          assert(!shareButton.disabled && shareUnavailable.hidden &&
+          assert(!shareButton.hidden && !shareButton.disabled && sharingExplanation.hidden &&
             shareButton.previousElementSibling === optionsButton,
             'The share button is not available beside copying');
           optionsLength.value = '-1';
@@ -242,15 +247,17 @@
           app.updateFormatOptions();
           app.updateOptionsShareUI();
         }
-        const shareHeading = optionsButton.closest('section').querySelector('h2');
         const bundleLabel = app.document.querySelector('label[for="myPublicBundleOut"]');
         const partnerBundleLabel = app.document.querySelector('label[for="peerPublicBundleIn"]');
         assert(bundleLabel.textContent === 'Eigenes Public Bundle' &&
           partnerBundleLabel.textContent === 'Public Bundle des Partners',
           'Public-bundle labels are incorrect');
         assert(app.document.getElementById('options-title').textContent === 'Austausch konfigurieren' &&
-          shareHeading.textContent === 'Konfiguration teilen' &&
-          shareHeading.compareDocumentPosition(optionsButton) & app.Node.DOCUMENT_POSITION_FOLLOWING,
+          optionsButton.closest('.step-actions').children[0].id === 'startExchangeButton' &&
+          optionsButton.previousElementSibling.id === 'resetOptionsButton' &&
+          optionsButton.previousElementSibling.textContent === 'Zurücksetzen' &&
+          optionsButton.previousElementSibling.classList.contains('ghost') &&
+          optionsButton.classList.contains('ghost'),
           'Options-sharing heading is missing or misplaced');
         const actionGroup = app.document.createElement('section');
         actionGroup.dataset.label = 'shareOptions';
@@ -307,30 +314,30 @@
           localLinkNotice.closest('.notice.warning') &&
           optionsPanel.querySelector('.step-number').textContent === '1' &&
           startButton.textContent === 'Austausch Starten' &&
-          app.getComputedStyle(optionsButton.parentElement).justifyContent === 'flex-start' &&
+          optionsButton.parentElement === startButton.parentElement &&
           preview.rows === 1 && preview.readOnly && preview.value &&
           !optionsPanel.querySelector('[onclick*="secretPreview"]') &&
           !app.document.getElementById('myPublicBundleOut').value,
           'Options are unavailable before the steps or the local-link warning is missing');
-        const previewLabelText = () => app.document.getElementById('previewExampleLabel').textContent +
-          app.document.getElementById('previewSecretLabel').textContent;
+        const previewLabelText = () => app.document.getElementById('previewSecretLabel').textContent;
         assert(previewLabelText() ===
-          'Vorschau: Geheimnis-Darstellung' &&
+          'Geheimnis-Vorschau' &&
           previewCount.textContent.endsWith(` · ${preview.value.length} Zeichen`) &&
           preview.getAttribute('aria-describedby') === 'previewNotice' &&
           app.getComputedStyle(preview).userSelect === 'none' &&
           !preview.dispatchEvent(new app.ClipboardEvent('copy', { bubbles: true, cancelable: true })),
           'Preview label, count or copy protection is incorrect');
-        const previewExample = app.document.querySelector('label[for="secretPreview"] [data-i18n="previewExample"]');
+        const previewLabel = app.document.getElementById('previewSecretLabel');
         const previewTooltip = app.document.getElementById('previewNotice');
-        assert(previewExample.textContent === 'Vorschau:' &&
-          previewTooltip.textContent === 'Nicht zum Versenden über unsichere Kanäle geeignet.' &&
-          previewExample.getAttribute('aria-describedby') === previewTooltip.id &&
-          preview.getAttribute('aria-labelledby') === 'previewExampleLabel previewSecretLabel' &&
+        assert(previewLabel.textContent === 'Geheimnis-Vorschau' &&
+          previewTooltip.textContent === 'Demonstriert nur die Darstellung mittels Base58' &&
+          previewLabel.closest('label').title === previewTooltip.textContent &&
+          previewLabel.getAttribute('aria-describedby') === previewTooltip.id &&
+          preview.getAttribute('aria-labelledby') === 'previewSecretLabel' &&
           app.getComputedStyle(previewTooltip).visibility === 'hidden' &&
-          app.getComputedStyle(previewExample).textDecorationStyle === 'dotted' &&
-          app.getComputedStyle(previewExample).cursor === 'help',
-          'The preview notice is not a tooltip on the example word');
+          app.getComputedStyle(previewLabel).textDecorationStyle === 'dotted' &&
+          app.getComputedStyle(previewLabel).cursor === 'help',
+          'The preview label tooltip does not explain the selected mapping');
         const optionsToggle = optionsPanel.querySelector('.options-toggle');
         optionsToggle.click();
         assert(optionsToggle.getAttribute('aria-expanded') === 'false' &&
@@ -401,6 +408,8 @@
           optionsLength.value = '43';
           app.updateFormatOptions();
           assert(previewCount.textContent === '32 Bytes · 43 Zeichen' &&
+            previewTooltip.textContent === 'Demonstriert nur die Darstellung mittels Base64url' &&
+            previewLabel.closest('label').title === previewTooltip.textContent &&
             preview.closest('[data-control]').querySelector('.field-description').textContent === 'Zufallsbits · Base64url' &&
             app.document.getElementById('finalPasswordOut').closest('[data-control]')
               .querySelector('.field-description').textContent === 'SHA-512 · Base64url',
@@ -521,7 +530,7 @@
               registered.closest('.notice.error').parentElement === noticeGroup('error').querySelector('.notice-items') &&
               registered.closest('.notice').querySelector('.notice-short').textContent === app.t('clipboardFailedShort'),
               'The registry did not determine notice category, grouping, and summary');
-            for (const key of ['unregisteredTestNotice', 'sharingUnavailable']) {
+            for (const key of ['unregisteredTestNotice', 'invalidFormatOptions']) {
               let rejected = false;
               try { app.setNoticeKey(registered, key); }
               catch (error) { rejected = /Unregistered notice|not allowed/.test(error.message); }
@@ -815,7 +824,7 @@
             button.getAttribute('aria-label').includes('gesamten Austausch')) &&
           primaryButtons[0][0].textContent === 'Fixieren' &&
           primaryButtons[0][0].title === 'Fixieren und weiter' &&
-          primaryButtons[1][0].textContent === 'Geheimnis erzeugen',
+          primaryButtons[1][0].textContent === 'Weiter',
           'Reset actions or disabled future-step state are incorrect');
         stepResets[1].click();
         assert(app.document.getElementById('step-1').classList.contains('active'),
@@ -864,7 +873,8 @@
               const label = heading.querySelector('label');
               const labelText = label.querySelector('.field-label-text');
               return heading.querySelector('label').htmlFor === control.querySelector('textarea').id &&
-                label.title === labelText.textContent &&
+                label.title === (control.querySelector('textarea').id === 'secretPreview'
+                  ? previewTooltip.textContent : labelText.textContent) &&
                 app.getComputedStyle(labelText).whiteSpace === 'nowrap' &&
                 app.getComputedStyle(labelText).textOverflow === 'ellipsis' &&
                 heading.querySelector('.field-description').textContent &&
@@ -879,7 +889,7 @@
         app.setLanguage('en');
         checkMappingOptions('.', 'bits/char');
         assert(app.document.getElementById('options-title').textContent === 'Configure exchange' &&
-          shareHeading.textContent === 'Share configuration' &&
+          resetOptionsButton.textContent === 'Reset' &&
           bundleLabel.textContent === 'Your public bundle' &&
           partnerBundleLabel.textContent === "Partner's public bundle" &&
           app.document.querySelector('[data-i18n="prepareCiphertext"]').textContent === 'Lock partial secret' &&
@@ -892,13 +902,14 @@
           'SAS tooltip was not translated');
         assert(mappingSelect.value === 'base58', 'Language change altered the selected mapping');
         assert(app.document.querySelector('label[for="maxLength"]').textContent === 'Number of characters' &&
-          previewLabelText() === 'Preview: secret representation' &&
+          previewLabelText() === 'Secret preview' &&
           previewCount.textContent.endsWith(` · ${preview.value.length} characters`) &&
           app.document.querySelector('[data-i18n="yourPassword"]').textContent === 'Shared secret' &&
           app.document.querySelector('[data-i18n="copyPassword"]').textContent === 'Copy secret',
           'The character-count label was not translated');
-        assert(previewExample.textContent === 'Preview:' &&
-          previewTooltip.textContent === 'Not suitable for sending over insecure channels.',
+        assert(previewLabel.textContent === 'Secret preview' &&
+          previewTooltip.textContent === 'Only demonstrates the representation using Base58' &&
+          previewLabel.closest('label').title === previewTooltip.textContent,
           'The preview tooltip was not translated');
         assert(stepResets.every((button) => button.textContent === 'Reset step' &&
           button.title === 'Resets this step and all following steps.' &&
@@ -907,13 +918,14 @@
             button.title === 'Reset the entire exchange.') &&
           primaryButtons[0][0].textContent === 'Lock' &&
           primaryButtons[0][0].getAttribute('aria-label') === 'Lock and continue' &&
-          primaryButtons[1][0].textContent === 'Generate secret',
+          primaryButtons[1][0].textContent === 'Continue',
           'Reset actions were not translated');
         const explanations = [...app.document.querySelectorAll('.step-explanation')];
-        assert(explanations.length === 6 && explanations.every((el) => el.hidden),
+        assert(explanations.length === 7 && explanations.every((el) => el.hidden),
           'Steps did not start with explanations hidden');
         app.setExplanationsVisible(true);
-        assert(explanations.every((el) => !el.hidden && el.textContent.trim()) &&
+        assert(explanations.filter((el) => el.id !== 'sharingExplanation')
+          .every((el) => !el.hidden && el.textContent.trim()) &&
           !app.document.querySelector('#step-guide').textContent.toLowerCase().includes('ciphertext'),
           'English explanations or encrypted partial secret labels are incorrect');
         app.setExplanationsVisible(false);
@@ -968,10 +980,10 @@
         const generateButton = app.document.getElementById('generateSecretButton');
         const copyBundleButton = publicBundleCopyButton;
         assert(!app.document.getElementById('sendBundleActions') &&
-          generateButton.textContent === 'Generate secret' && copyBundleButton.textContent.includes('Copy'),
+          generateButton.textContent === 'Continue' && copyBundleButton.textContent.includes('Copy'),
           'The removed send confirmation or generate action is incorrect');
         app.setLanguage('de');
-        assert(generateButton.textContent === 'Geheimnis erzeugen' &&
+        assert(generateButton.textContent === 'Weiter' &&
           app.document.querySelector('#step-2 .step-title').textContent === '3. Gemeinsames Geheimnis erzeugen',
           'New step labels were not translated');
         app.setLanguage('en');
@@ -1461,10 +1473,10 @@
         const frame = document.getElementById('app');
         frame.hidden = false;
         optionsToggle.click();
-        previewExample.focus();
+        previewLabel.focus();
         assert(app.getComputedStyle(previewTooltip).visibility === 'visible',
           'The preview tooltip did not appear on keyboard focus');
-        previewExample.blur();
+        previewLabel.blur();
         optionsToggle.click();
         const originalScrollIntoView = app.Element.prototype.scrollIntoView;
         const scrolls = [];
@@ -1969,6 +1981,76 @@
           partnerFrame.remove();
         }
 
+        const sharingFrame = document.createElement('iframe');
+        sharingFrame.hidden = true;
+        try {
+          const loaded = new Promise((resolve, reject) => {
+            sharingFrame.addEventListener('load', resolve, { once: true });
+            sharingFrame.addEventListener('error', () => reject(new Error('Sharing fixture failed to load')), { once: true });
+          });
+          sharingFrame.src = '../index.html';
+          document.body.append(sharingFrame);
+          await loaded;
+          const sharingApp = sharingFrame.contentWindow;
+          const field = (id) => sharingApp.document.getElementById(id);
+          const lock = field('lockPublicKeyButton');
+          const next = field('generateSecretButton');
+          const share = field('sharePublicBundleButton');
+          let shared;
+          Object.defineProperties(sharingApp.navigator, {
+            canShare: { configurable: true, value: () => true },
+            share: { configurable: true, value: async (data) => { shared = data; } },
+          });
+          sharingApp.updateOptionsShareUI();
+          field('startExchangeButton').click();
+          await waitFor(() => !!field('myPublicBundleOut').value, 'Sharing fixture keys were not generated');
+          assert(!lock.classList.contains('ghost') && next.classList.contains('ghost') &&
+            share.disabled && !share.hidden,
+            'Lock is not primary before fixing or sharing is enabled too early');
+          lock.click();
+          assert(lock.classList.contains('ghost') && !next.classList.contains('ghost') &&
+            next.textContent === 'Weiter' && next.disabled && !share.disabled &&
+            field('copyPublicBundleButton').nextElementSibling === share,
+            'Fixing did not transfer primary styling to Continue or enable sharing beside Copy');
+          await sharingApp.sharePublicBundle();
+          assert(Object.keys(shared).join(',') === 'text' && shared.text === field('myPublicBundleOut').value,
+            'The fixed public bundle was not shared as exact text');
+          Object.defineProperty(sharingApp.navigator, 'canShare', {
+            configurable: true, value: (data) => !Object.hasOwn(data, 'text'),
+          });
+          sharingApp.setExplanationsVisible(true);
+          assert(share.hidden && !field('shareOptionsLinkButton').hidden &&
+            !field('sharingExplanation').hidden &&
+            !field('sharingExplanation').querySelector('[data-sharing-reason="sharingDataRestriction"]').hidden,
+            'A text-specific sharing restriction did not hide only its action or explain why');
+          sharingApp.setLanguage('en');
+          assert(next.textContent === 'Continue' &&
+            field('sharingExplanation').textContent.includes('data type'),
+            'Continue or the sharing restriction did not follow the language change');
+          Object.defineProperty(sharingApp.navigator, 'canShare', { configurable: true, value: () => true });
+          Object.defineProperty(sharingApp.navigator, 'share', {
+            configurable: true, value: async () => { throw new sharingApp.DOMException('Cancelled', 'AbortError'); },
+          });
+          sharingApp.updateOptionsShareUI();
+          await sharingApp.sharePublicBundle();
+          assert(field('public-bundle-share-hint').hidden, 'Cancelling bundle sharing displayed an error');
+          Object.defineProperty(sharingApp.navigator, 'share', {
+            configurable: true, value: async () => { throw new Error('Share failed'); },
+          });
+          await sharingApp.sharePublicBundle();
+          assert(field('public-bundle-share-hint').dataset.noticeKey === 'sharingFailed' && !share.disabled &&
+            field('keyStatus').textContent === sharingApp.t('keyLocked'),
+            'Failed bundle sharing did not display a registered error or restore the action');
+          sharingApp.hideErrorBox('public-bundle-share-hint');
+          field('peerPublicBundleIn').value = field('myPublicBundleOut').value;
+          field('peerPublicBundleIn').dispatchEvent(new sharingApp.Event('input', { bubbles: true }));
+          assert(!next.disabled && !next.classList.contains('ghost'), 'Valid partner data did not enable primary Continue');
+          next.click();
+          await waitFor(() => !!field('myCiphertextOut').value, 'Continue did not generate the partial secret');
+        } finally {
+          sharingFrame.remove();
+        }
+
         const reviewFrame = document.createElement('iframe');
         reviewFrame.hidden = true;
         try {
@@ -2019,7 +2101,7 @@
           const expectedKeys = Object.keys(app.eval('translations.de'))
             .filter((key) => key.endsWith('Short')).map((key) => key.slice(0, -5));
           assert(expectedKeys.every((key) => shownKeys.has(key)) && shownKeys.size === expectedKeys.length &&
-            steps[0].querySelector('[data-notice-key="sharingRequiresWebUrl"]') &&
+            steps[0].querySelector('[data-notice-key="previewFailed"]') &&
             steps[1].querySelector('[data-notice-key="peerBundleFormatValid"]') &&
             steps[2].querySelector('[data-notice-key="sasNotice"]'),
             'The notice gallery omitted a message or placed a step-specific message incorrectly');

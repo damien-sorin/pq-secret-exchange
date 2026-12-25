@@ -8,9 +8,15 @@ static web server; no application server or Node.js is needed at runtime.
 Use HTTPS for network hosting, or localhost for local development.
 Links with both valid exchange options start the exchange automatically and
 keep those options locked. Incomplete links still require a manual start.
-Configuration links can be copied or shared through the browser's native share
-dialog. If sharing is unavailable, the share button is disabled with an
-explanation; copying remains available.
+Configuration links and fixed public bundles can be copied or shared through
+the browser's native share dialog. Unsupported share buttons are hidden.
+When explanations are enabled, a final section explains current sharing
+restrictions; no informational notice boxes are shown for these restrictions.
+Copying remains available. In step 2, Lock is the primary action until the local
+bundle is fixed, then Continue becomes primary and generates the partial secret
+once the partner bundle is valid.
+Step 1 keeps Start as primary, followed by Reset and Copy link as secondary
+actions. Share link follows when supported.
 Native sharing requires an HTTP(S) link; directly opened `file:` links can only
 be copied.
 Messages appear as individual boxes ordered by error, warning, and notice.
@@ -30,6 +36,7 @@ Exchange data fields share a top-left label and a top-right data description,
 without additional generation or lock-status captions.
 Field labels remain on one line and use an ellipsis when space is limited;
 hovering over a label shows its complete localized text.
+The secret-preview label instead explains the currently selected mapping in its tooltip.
 The preview describes random bits and the selected mapping; the derived secret
 describes SHA-512 and the mapping. Public bundles describe their components as
 `ML-KEM-1024|X25519|Nonce · Base64`. Both encrypted partial-secret fields use
@@ -77,7 +84,7 @@ fresh application and checks the visible category, summary, and expanded details
 in all languages. Successful cases use a self-exchange with freshly generated
 keys and ciphertexts. New registered messages without scenarios fail the tests.
 Run this page once over HTTPS or localhost and once through a `file:` URL:
-native-sharing errors require a secure web context, while local-file notices
+native-sharing error scenarios require a secure web context, while local-file notices
 require a real local-file context. Each run explicitly reports cases requiring
 the other context. File tests require same-origin access to local iframes.
 Defensive handlers are also invoked with missing outputs or failed generation.

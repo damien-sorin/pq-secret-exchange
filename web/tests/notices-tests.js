@@ -1,7 +1,5 @@
 const NOTICE_TEST_CONTEXTS = {
   localLinkNotice: 'file:',
-  sharingRequiresWebUrl: 'file:',
-  sharingUnavailable: 'web',
   sharingFailed: 'web',
 };
 const NOTICE_TEST_DIAGNOSTIC = 'Notice test: cryptographic operation failed.';
@@ -89,28 +87,22 @@ const NOTICE_TEST_SCENARIOS = {
     patch(app.navigator, 'clipboard', { writeText: async () => { input('maxLength', '8'); } });
     field('copyOptionsLinkButton').click();
   },
-  sharingFailed: async ({ app, field, patch, fail }) => {
+  sharingFailed: async ({ app, field, patch, fail, start }, step) => {
     assertNoticeTest(app.isSecureContext, 'Sharing tests require HTTPS or localhost');
     patch(app.navigator, 'canShare', () => true);
     patch(app.navigator, 'share', async () => fail());
     app.updateOptionsShareUI();
-    assertNoticeTest(!field('shareOptionsLinkButton').disabled, 'Share action remained disabled');
-    field('shareOptionsLinkButton').click();
+    if (step === 'step-1') {
+      await start();
+      field('lockPublicKeyButton').click();
+      assertNoticeTest(!field('sharePublicBundleButton').disabled, 'Bundle share action remained disabled');
+      field('sharePublicBundleButton').click();
+    } else {
+      assertNoticeTest(!field('shareOptionsLinkButton').disabled, 'Share action remained disabled');
+      field('shareOptionsLinkButton').click();
+    }
   },
   localLinkNotice: async () => {},
-  sharingUnavailable: async ({ app, patch }) => {
-    patch(app.navigator, 'share', undefined);
-    app.updateOptionsShareUI();
-  },
-  sharingRequiresWebUrl: async ({ app, field, patch }) => {
-    let shared = false;
-    patch(app.navigator, 'canShare', () => true);
-    patch(app.navigator, 'share', async () => { shared = true; });
-    app.updateOptionsShareUI();
-    assertNoticeTest(field('shareOptionsLinkButton').disabled, 'File URL enabled native sharing');
-    await app.shareOptionsLink();
-    assertNoticeTest(!shared, 'Native sharing was called for a file URL');
-  },
   keyNotReady: async ({ app, startWithoutKeys }) => {
     startWithoutKeys();
     app.lockPublicKey();

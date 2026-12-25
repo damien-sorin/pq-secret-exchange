@@ -77,6 +77,13 @@ function initializeControls(inputActions, selectActions, copyAction, resetAction
           actions.className = 'btn-row';
           button.replaceWith(actions);
           actions.append(lockButton, button);
+          const shareButton = container.querySelector(':scope > [data-output-share]');
+          if (shareButton) {
+            if (!(shareButton instanceof HTMLButtonElement)) {
+              throw new Error(`Invalid output share configuration: ${fieldId}`);
+            }
+            actions.append(shareButton);
+          }
         }
         button.addEventListener('click', () => copyAction(fieldId, button));
         if (Object.hasOwn(container.dataset, 'secret')) field.classList.add('final-secret-output');

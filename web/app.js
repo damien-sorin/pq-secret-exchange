@@ -65,6 +65,7 @@ let peerCiphertextAttempt = 0;
 let validatedPeerCiphertextValue = null;
 let peerCiphertextComputing = false;
 let optionsLinkSharing = false;
+let publicBundleSharing = false;
 let initialOptions;
 let lengthManuallyChosen = false;
 
@@ -80,9 +81,11 @@ const HINT_FIELDS = {
 };
 
 function setExplanationsVisible(visible) {
+  getElement('show-explanations').checked = visible;
   document.querySelectorAll('.step-explanation').forEach((el) => {
     el.hidden = !visible;
   });
+  updateOptionsShareUI();
 }
 
 function setLanguage(selectedLanguage) {
@@ -349,6 +352,7 @@ function resetStepContent(stepNum) {
       clearElementById('userEntropyInput');
       
       hideErrorBox('step1-hint-box');
+      hideErrorBox('public-bundle-share-hint');
       updateKeyStatusUI();
       break;
       
@@ -523,7 +527,10 @@ function updateKeyStatusUI() {
   if (!statusEl) return;
   const ready = !!appState.keys.publicBundle && !!getValue('myPublicBundleOut');
   getElement('lockPublicKeyButton').disabled = appState.locks.publicKeyLocked || !ready;
+  getElement('lockPublicKeyButton').classList.toggle('ghost', appState.locks.publicKeyLocked);
+  getElement('generateSecretButton').classList.toggle('ghost', !appState.locks.publicKeyLocked);
   getElement('copyPublicBundleButton').disabled = !appState.locks.publicKeyLocked || !ready;
+  updateOptionsShareUI();
   document.querySelectorAll('#step-1 [data-copy-when-fixed]').forEach((button) => {
     button.disabled = !appState.locks.publicKeyLocked || !ready;
   });
@@ -1225,21 +1232,64 @@ function getOptionsLink(options) {
   return url.href;
 }
 
+function getShareRestriction(data) {
+  if (data.url && location.protocol !== 'https:' && location.protocol !== 'http:') {
+    return 'sharingLocalLinkRestriction';
+  }
+  if (!window.isSecureContext) return 'sharingInsecureRestriction';
+  if (typeof navigator.share !== 'function') return 'sharingBrowserRestriction';
+  if (typeof navigator.canShare === 'function' && !navigator.canShare(data)) {
+    return 'sharingDataRestriction';
+  }
+  return null;
+}
+
 function updateOptionsShareUI() {
-  const button = getElement('shareOptionsLinkButton');
-  const webLink = location.protocol === 'https:' || location.protocol === 'http:';
-  const supported = webLink && window.isSecureContext && typeof navigator.share === 'function' &&
-    (typeof navigator.canShare !== 'function' || navigator.canShare({ url: location.href }));
-  const reason = webLink ? 'sharingUnavailable' : 'sharingRequiresWebUrl';
-  setNoticeKey(getElement('options-share-unavailable'), reason);
-  getElement('options-share-unavailable').dataset.i18n = reason;
-  getElement('options-share-unavailable').textContent = t(reason);
-  button.disabled = !supported || optionsLinkSharing;
-  button.title = supported ? '' : t(reason);
-  if (supported) button.removeAttribute('aria-describedby');
-  else button.setAttribute('aria-describedby', 'options-share-unavailable');
-  setNoticeVisible('options-share-unavailable', !supported);
-  return supported;
+  const linkReason = getShareRestriction({ url: location.href });
+  const bundleReason = getShareRestriction({ text: getValue('myPublicBundleOut') || 'Public Bundle' });
+  const linkButton = getElement('shareOptionsLinkButton');
+  linkButton.hidden = !!linkReason;
+  linkButton.disabled = !!linkReason || optionsLinkSharing;
+  const bundleButton = getElement('sharePublicBundleButton');
+  bundleButton.hidden = !!bundleReason;
+  bundleButton.disabled = !!bundleReason || publicBundleSharing || !appState.locks.publicKeyLocked ||
+    !appState.keys.publicBundle || !getValue('myPublicBundleOut');
+  const reasons = new Set([linkReason, bundleReason].filter(Boolean));
+  const explanation = getElement('sharingExplanation');
+  explanation.hidden = !getElement('show-explanations').checked || reasons.size === 0;
+  explanation.querySelectorAll('[data-sharing-reason]').forEach((paragraph) => {
+    paragraph.hidden = !reasons.has(paragraph.dataset.sharingReason);
+  });
+  return !linkReason;
+}
+
+async function sharePublicBundle() {
+  if (publicBundleSharing) return;
+  const text = getValue('myPublicBundleOut');
+  if (!appState.locks.publicKeyLocked || !appState.keys.publicBundle || !text) {
+    showErrorBox('public-bundle-share-hint', localizedError('keyNotReady'));
+    return;
+  }
+  const reason = getShareRestriction({ text });
+  if (reason) {
+    console.warn('Cannot share public bundle:', t(reason));
+    updateOptionsShareUI();
+    return;
+  }
+  const generation = resetGeneration;
+  publicBundleSharing = true;
+  updateOptionsShareUI();
+  hideErrorBox('public-bundle-share-hint');
+  try {
+    await navigator.share({ text });
+  } catch (error) {
+    if (generation !== resetGeneration || (error instanceof DOMException && error.name === 'AbortError')) return;
+    console.error('Error sharing public bundle:', error);
+    showErrorBox('public-bundle-share-hint', localizedError('sharingFailed'));
+  } finally {
+    publicBundleSharing = false;
+    updateOptionsShareUI();
+  }
 }
 
 async function shareOptionsLink() {
@@ -1401,13 +1451,17 @@ function updateOutputCount(id) {
 function updateFieldDescriptions() {
   const selector = getElement('alphabetSelect');
   const valid = Object.hasOwn(ALPHABETS, selector.value);
+  const mapping = valid ? selector.selectedOptions[0].textContent.split(' · ')[0] : '';
   document.querySelectorAll('[data-secret-description-for]').forEach((el) => {
     const preview = el.dataset.secretDescriptionFor === 'secretPreview';
     el.textContent = valid
       ? t(preview ? 'previewDataDescription' : 'secretDataDescription',
-        { mapping: selector.selectedOptions[0].textContent.split(' · ')[0] })
+        { mapping })
       : t(preview ? 'invalidPreviewDataDescription' : 'invalidSecretDataDescription');
   });
+  const previewNotice = getElement('previewNotice');
+  previewNotice.textContent = t(valid ? 'previewNotice' : 'invalidPreviewNotice', { mapping });
+  getElement('previewSecretLabel').closest('label').title = previewNotice.textContent;
 }
 
 function updateOutputCounts() {

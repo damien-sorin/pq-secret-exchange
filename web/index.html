@@ -30,7 +30,7 @@
           <p><strong data-i18n="step0Explanation">Schritt 1 Erklärung:</strong></p>
           <p data-i18n="step0Intro">Wählt beide dasselbe Zeichenmapping und dieselbe Zeichenanzahl für das gemeinsame Geheimnis. Eine kürzere Darstellung kann die Stärke verringern.</p>
           <p data-i18n="step0Share">Der Link übermittelt nur diese Einstellungen, keine Schlüssel oder Geheimnisse.</p>
-          <p data-i18n="step0Lock">Nach dem Start sind die Optionen fixiert. „Optionen zurücksetzen“ stellt die Werte vom Öffnen wieder her und setzt den Austausch zurück. Bei vollständigen Optionslinks ist das Zurücksetzen deaktiviert.</p>
+          <p data-i18n="step0Lock">Nach dem Start sind die Optionen fixiert. „Zurücksetzen“ stellt die Werte vom Öffnen wieder her und setzt den Austausch zurück. Bei vollständigen Optionslinks ist das Zurücksetzen deaktiviert.</p>
         </div>
         <fieldset class="options-fields" id="optionsFields">
         <div class="format-row">
@@ -41,20 +41,17 @@
         </div>
         </fieldset>
         <section data-control="preview" data-field-id="secretPreview" data-label="previewSecret" data-length-kind="secret" data-rows="1"></section>
-        <section data-control="actions" data-label="shareOptions">
-          <button type="button" class="btn ghost copy-feedback" id="copyOptionsLinkButton" onclick="copyOptionsLink(this)"><span data-i18n="copyOptionsLink">Link kopieren</span><span class="copy-confirmation" data-i18n="copied">Kopiert ✓</span></button>
-          <button type="button" class="btn ghost" id="shareOptionsLinkButton" data-i18n="shareOptionsLink" onclick="shareOptionsLink()" disabled>Link teilen</button>
-        </section>
         <div class="notice-stack">
           <div id="options-hint" data-notice="error" hidden></div>
           <div id="options-copy-hint" data-notice="error" hidden></div>
           <div id="options-share-hint" data-notice="error" hidden></div>
-          <div id="options-share-unavailable" data-notice="info" data-i18n="sharingUnavailable" hidden></div>
           <div id="localLinkNotice" data-notice="warning" data-i18n="localLinkNotice" hidden></div>
         </div>
         <div class="btn-row step-actions">
           <button type="button" class="btn" id="startExchangeButton" data-i18n="startExchange" onclick="startExchange()">Austausch Starten</button>
-          <button type="button" class="btn ghost" id="resetOptionsButton" data-i18n="resetOptions" data-i18n-title="resetOptionsDescription" data-i18n-aria-label="resetOptionsAccessible" title="Stellt die beim Öffnen gewählten Optionen wieder her und setzt den Austausch zurück." aria-label="Optionen zurücksetzen – stellt die beim Öffnen gewählten Optionen wieder her und setzt den Austausch zurück." onclick="resetFromStep(0)">Optionen zurücksetzen</button>
+          <button type="button" class="btn ghost" id="resetOptionsButton" data-i18n="resetOptions" data-i18n-title="resetOptionsDescription" data-i18n-aria-label="resetOptionsAccessible" title="Stellt die beim Öffnen gewählten Optionen wieder her und setzt den Austausch zurück." aria-label="Zurücksetzen – stellt die beim Öffnen gewählten Optionen wieder her und setzt den Austausch zurück." onclick="resetFromStep(0)">Zurücksetzen</button>
+          <button type="button" class="btn ghost copy-feedback" id="copyOptionsLinkButton" onclick="copyOptionsLink(this)"><span data-i18n="copyOptionsLink">Link kopieren</span><span class="copy-confirmation" data-i18n="copied">Kopiert ✓</span></button>
+          <button type="button" class="btn ghost" id="shareOptionsLinkButton" data-i18n="shareOptionsLink" onclick="shareOptionsLink()" hidden disabled>Link teilen</button>
         </div>
       </div>
     </section>
@@ -90,6 +87,7 @@
 
         <section id="publicBundleDraft" data-control="output" data-field-id="myPublicBundleOut" data-label="publicBundle" data-meta="bundleDescription" data-length-kind="base64" data-rows="3" data-copy="conditional" data-copy-id="copyPublicBundleButton">
           <button type="button" class="btn" id="lockPublicKeyButton" data-output-lock data-i18n="lockAndContinue" data-i18n-title="lockAndContinueFull" data-i18n-aria-label="lockAndContinueFull" title="Fixieren und weiter" aria-label="Fixieren und weiter" onclick="lockPublicKey()">Fixieren</button>
+          <button type="button" class="btn ghost" id="sharePublicBundleButton" data-output-share data-i18n="share" onclick="sharePublicBundle()" hidden disabled>Teilen</button>
         </section>
         </fieldset>
         <fieldset class="step-controls explanation-only" id="step2-content" data-phase="2" disabled>
@@ -105,13 +103,14 @@
           <div id="step1-hint-box" data-notice="error" hidden></div>
           <div id="step2-hint-box" data-notice="error" hidden></div>
           <div id="step3-hint-box" data-notice="error" hidden></div>
+          <div id="public-bundle-share-hint" data-notice="error" hidden></div>
           <div id="step1-info" data-notice="info" hidden></div>
           <div id="step2-info" data-notice="info" hidden></div>
           <div id="step3-info" data-notice="info" hidden></div>
         </div>
         <fieldset class="step-controls" data-phase="1" disabled>
           <div class="btn-row step-actions">
-            <button type="button" class="btn" id="generateSecretButton" data-i18n="generateSecret" onclick="generateSecret()" disabled>Geheimnis erzeugen</button>
+            <button type="button" class="btn ghost" id="generateSecretButton" data-i18n="generateSecret" onclick="generateSecret()" disabled>Weiter</button>
             <span data-reset-control="step" data-from="1"></span>
             <span data-reset-control="all" data-from="1"></span>
           </div>
@@ -193,6 +192,14 @@
     </div>
   </div>
 
+  <section class="step-explanation" id="sharingExplanation" hidden>
+    <h2 data-i18n="sharingRestrictionTitle">Eingeschränktes Teilen</h2>
+    <p data-sharing-reason="sharingLocalLinkRestriction" data-i18n="sharingLocalLinkRestriction" hidden></p>
+    <p data-sharing-reason="sharingInsecureRestriction" data-i18n="sharingInsecureRestriction" hidden></p>
+    <p data-sharing-reason="sharingBrowserRestriction" data-i18n="sharingBrowserRestriction" hidden></p>
+    <p data-sharing-reason="sharingDataRestriction" data-i18n="sharingDataRestriction" hidden></p>
+  </section>
+
   <!-- Entropy Collection -->
   <details>
     <summary><span data-i18n="extraEntropy">Zusatz-Entropie (Maus / Touch / Text)</span> · <span id="entropyCount">0 Messungen</span></summary>
@@ -216,8 +223,8 @@
     </div>
   </template>
   <template id="preview-control-template">
-    <div class="label-row field-heading"><label><span class="field-label-text"><span class="tooltip-trigger" id="previewExampleLabel" data-i18n="previewExample" tabindex="0" aria-describedby="previewNotice"></span><span id="previewSecretLabel" data-control-label></span></span><span class="tooltip-content" id="previewNotice" role="tooltip" data-i18n="previewNotice"></span></label><span class="sub field-description"></span></div>
-    <textarea class="preview-output" readonly aria-labelledby="previewExampleLabel previewSecretLabel" aria-describedby="previewNotice"></textarea>
+    <div class="label-row field-heading"><label><span class="field-label-text"><span class="tooltip-trigger" id="previewSecretLabel" data-control-label tabindex="0" aria-describedby="previewNotice"></span></span><span class="tooltip-content" id="previewNotice" role="tooltip"></span></label><span class="sub field-description"></span></div>
+    <textarea class="preview-output" readonly aria-labelledby="previewSecretLabel" aria-describedby="previewNotice"></textarea>
     <div class="output-actions"><div class="sub output-count"></div></div>
   </template>
   <template id="actions-control-template">
@@ -250,9 +257,9 @@
   <script src="libs/ml-kem.js?v=1.0"></script>
   <script src="libs/hybrid-secret.js?v=1.1"></script>
   <script src="libs/crypto-api.js?v=1.1"></script>
-  <script src="translations.js?v=4.34"></script>
-  <script src="notices.js?v=1.1"></script>
-  <script src="controls.js?v=1.9"></script>
-  <script src="app.js?v=4.38"></script>
+  <script src="translations.js?v=4.37"></script>
+  <script src="notices.js?v=1.2"></script>
+  <script src="controls.js?v=1.10"></script>
+  <script src="app.js?v=4.40"></script>
 </body>
 </html>

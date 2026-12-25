@@ -17,6 +17,9 @@ bundle is fixed, then Continue becomes primary and generates the partial secret
 once the partner bundle is valid.
 Step 1 keeps Start as primary, followed by Reset and Copy link as secondary
 actions. Share link follows when supported.
+Share buttons remain usable while a previous share promise is unsettled; the
+browser controls concurrent dialogs. Late errors from older attempts do not
+overwrite the latest attempt.
 Native sharing requires an HTTP(S) link; directly opened `file:` links can only
 be copied.
 Messages appear as individual boxes ordered by error, warning, and notice.

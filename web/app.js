@@ -64,8 +64,8 @@ let peerBundleGenerating = false;
 let peerCiphertextAttempt = 0;
 let validatedPeerCiphertextValue = null;
 let peerCiphertextComputing = false;
-let optionsLinkSharing = false;
-let publicBundleSharing = false;
+let optionsShareAttempt = 0;
+let publicBundleShareAttempt = 0;
 let initialOptions;
 let lengthManuallyChosen = false;
 
@@ -1249,10 +1249,11 @@ function updateOptionsShareUI() {
   const bundleReason = getShareRestriction({ text: getValue('myPublicBundleOut') || 'Public Bundle' });
   const linkButton = getElement('shareOptionsLinkButton');
   linkButton.hidden = !!linkReason;
-  linkButton.disabled = !!linkReason || optionsLinkSharing;
+  // Native sharing handles concurrency; its promise can outlive the dialog.
+  linkButton.disabled = !!linkReason;
   const bundleButton = getElement('sharePublicBundleButton');
   bundleButton.hidden = !!bundleReason;
-  bundleButton.disabled = !!bundleReason || publicBundleSharing || !appState.locks.publicKeyLocked ||
+  bundleButton.disabled = !!bundleReason || !appState.locks.publicKeyLocked ||
     !appState.keys.publicBundle || !getValue('myPublicBundleOut');
   const reasons = new Set([linkReason, bundleReason].filter(Boolean));
   const explanation = getElement('sharingExplanation');
@@ -1264,7 +1265,6 @@ function updateOptionsShareUI() {
 }
 
 async function sharePublicBundle() {
-  if (publicBundleSharing) return;
   const text = getValue('myPublicBundleOut');
   if (!appState.locks.publicKeyLocked || !appState.keys.publicBundle || !text) {
     showErrorBox('public-bundle-share-hint', localizedError('keyNotReady'));
@@ -1277,36 +1277,37 @@ async function sharePublicBundle() {
     return;
   }
   const generation = resetGeneration;
-  publicBundleSharing = true;
+  const attempt = ++publicBundleShareAttempt;
   updateOptionsShareUI();
   hideErrorBox('public-bundle-share-hint');
   try {
     await navigator.share({ text });
   } catch (error) {
-    if (generation !== resetGeneration || (error instanceof DOMException && error.name === 'AbortError')) return;
+    if (generation !== resetGeneration || attempt !== publicBundleShareAttempt ||
+        (error instanceof DOMException && error.name === 'AbortError')) return;
     console.error('Error sharing public bundle:', error);
     showErrorBox('public-bundle-share-hint', localizedError('sharingFailed'));
   } finally {
-    publicBundleSharing = false;
     updateOptionsShareUI();
   }
 }
 
 async function shareOptionsLink() {
-  if (optionsLinkSharing || !updateOptionsShareUI() || !updateFormatOptions()) return;
+  if (!updateOptionsShareUI() || !updateFormatOptions()) return;
   const options = getFormatOptions();
   const url = getOptionsLink(options);
-  optionsLinkSharing = true;
+  const generation = resetGeneration;
+  const attempt = ++optionsShareAttempt;
   updateOptionsShareUI();
   hideErrorBox('options-share-hint');
   try {
     await navigator.share({ url });
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') return;
+    if (generation !== resetGeneration || attempt !== optionsShareAttempt ||
+        (error instanceof DOMException && error.name === 'AbortError')) return;
     console.error('Error sharing options link:', error);
     showErrorBox('options-share-hint', localizedError('sharingFailed'));
   } finally {
-    optionsLinkSharing = false;
     updateOptionsShareUI();
   }
 }

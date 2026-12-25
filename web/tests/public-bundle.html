@@ -218,14 +218,39 @@
             'Sharing did not send only the configuration link or restore the button');
           let finishShare;
           Object.defineProperty(app.navigator, 'share', {
-            configurable: true, value: () => { shareCalls++; return new Promise((resolve) => { finishShare = resolve; }); },
+            configurable: true, value: () => {
+              shareCalls++;
+              if (!finishShare) return new Promise((resolve) => { finishShare = resolve; });
+              return Promise.resolve();
+            },
           });
           const pendingShare = app.shareOptionsLink();
           const pendingCalls = shareCalls;
           await app.shareOptionsLink();
-          assert(shareButton.disabled && shareCalls === pendingCalls, 'A second sharing dialog was started');
+          assert(!shareButton.disabled && shareCalls === pendingCalls + 1,
+            'An unsettled share promise permanently blocked another share attempt');
           finishShare();
           await pendingShare;
+          let rejectOldShare;
+          Object.defineProperty(app.navigator, 'share', {
+            configurable: true, value: () => {
+              if (!rejectOldShare) return new Promise((resolve, reject) => { rejectOldShare = reject; });
+              return Promise.resolve();
+            },
+          });
+          const oldShare = app.shareOptionsLink();
+          await app.shareOptionsLink();
+          rejectOldShare(new Error('Late failure from the previous share'));
+          await oldShare;
+          assert(shareError.hidden && !shareButton.disabled, 'A stale share failure overwrote a newer attempt');
+          Object.defineProperty(app.navigator, 'share', {
+            configurable: true, value: async () => {
+              throw new app.DOMException('Another share dialog is open', 'InvalidStateError');
+            },
+          });
+          await app.shareOptionsLink();
+          assert(!shareError.hidden && !shareButton.disabled,
+            'Native concurrent-share rejection was hidden or permanently disabled sharing');
           Object.defineProperty(app.navigator, 'share', {
             configurable: true, value: async () => { throw new app.DOMException('Cancelled', 'AbortError'); },
           });
@@ -2015,6 +2040,21 @@
           await sharingApp.sharePublicBundle();
           assert(Object.keys(shared).join(',') === 'text' && shared.text === field('myPublicBundleOut').value,
             'The fixed public bundle was not shared as exact text');
+          let rejectOldBundleShare;
+          let bundleShareCalls = 0;
+          Object.defineProperty(sharingApp.navigator, 'share', {
+            configurable: true, value: () => {
+              bundleShareCalls++;
+              if (!rejectOldBundleShare) return new Promise((resolve, reject) => { rejectOldBundleShare = reject; });
+              return Promise.resolve();
+            },
+          });
+          const oldBundleShare = sharingApp.sharePublicBundle();
+          await sharingApp.sharePublicBundle();
+          assert(!share.disabled && bundleShareCalls === 2, 'An unsettled promise blocked bundle sharing');
+          rejectOldBundleShare(new Error('Late bundle share failure'));
+          await oldBundleShare;
+          assert(field('public-bundle-share-hint').hidden, 'A stale bundle share failure overwrote a newer attempt');
           Object.defineProperty(sharingApp.navigator, 'canShare', {
             configurable: true, value: (data) => !Object.hasOwn(data, 'text'),
           });

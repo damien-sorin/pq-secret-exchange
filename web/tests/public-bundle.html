@@ -2099,6 +2099,79 @@
           assert(!next.disabled && !next.classList.contains('ghost'), 'Valid partner data did not enable primary Continue');
           next.click();
           await waitFor(() => !!field('myCiphertextOut').value, 'Continue did not generate the partial secret');
+
+          const retainedBundle = field('myPublicBundleOut').value;
+          const retainedCiphertext = field('myCiphertextOut').value;
+          const expectedLink = sharingApp.getOptionsLink(sharingApp.getFormatOptions());
+          const contexts = new Set();
+          const isolatedCalls = [];
+          const prepareContext = sharingApp.prepareShareContext;
+          sharingApp.prepareShareContext = () => {
+            prepareContext();
+            const frame = sharingApp.document.querySelector('[data-native-share-context="prepared"]');
+            const context = frame.contentWindow;
+            if (contexts.has(context)) return;
+            contexts.add(context);
+            let used = false;
+            Object.defineProperties(context.navigator, {
+              canShare: { configurable: true, value: () => true },
+              share: { configurable: true, value: (data) => {
+                if (used) throw new context.DOMException('This Navigator is still sharing', 'InvalidStateError');
+                used = true;
+                return new Promise((resolve, reject) => {
+                  isolatedCalls.push({ data, context, resolve, reject, DOMException: context.DOMException });
+                });
+              } },
+            });
+          };
+          sharingApp.prepareShareContext();
+          Object.defineProperty(sharingApp.navigator, 'userActivation', {
+            configurable: true, value: { isActive: false },
+          });
+          Object.defineProperty(sharingApp.navigator, 'share', {
+            configurable: true, value: () => {
+              throw new sharingApp.DOMException('This Navigator is still sharing', 'InvalidStateError');
+            },
+          });
+          await sharingApp.shareOptionsLink();
+          assert(isolatedCalls.length === 0 && !field('options-share-hint').hidden,
+            'Isolated sharing was attempted without user activation');
+          sharingApp.hideErrorBox('options-share-hint');
+          sharingApp.navigator.userActivation.isActive = true;
+          let nativeCalls = 0;
+          let rejectOriginalShare;
+          Object.defineProperty(sharingApp.navigator, 'share', {
+            configurable: true, value: () => {
+              nativeCalls++;
+              if (nativeCalls === 1) return new Promise((resolve, reject) => { rejectOriginalShare = reject; });
+              throw new sharingApp.DOMException('This Navigator is still sharing', 'InvalidStateError');
+            },
+          });
+          const originalShare = sharingApp.sharePublicBundle();
+          const recoveredShare = sharingApp.sharePublicBundle();
+          await waitFor(() => isolatedCalls.length === 1, 'A stuck native share did not retry in a fresh context');
+          const repeatedLinkShare = sharingApp.shareOptionsLink();
+          await waitFor(() => isolatedCalls.length === 2, 'Link sharing did not rotate the isolated context');
+          const repeatedBundleShare = sharingApp.sharePublicBundle();
+          await waitFor(() => isolatedCalls.length === 3, 'Bundle sharing did not rotate the isolated context');
+          assert(nativeCalls === 2 && new Set(isolatedCalls.map((call) => call.context)).size === 3 &&
+            isolatedCalls[0].data.text === retainedBundle && isolatedCalls[1].data.url === expectedLink &&
+            isolatedCalls[2].data.text === retainedBundle &&
+            sharingApp.document.querySelectorAll('[data-native-share-context]').length === 2,
+            'Sharing reused a blocked Navigator, changed the payload, or leaked contexts');
+          isolatedCalls[2].resolve();
+          await repeatedBundleShare;
+          isolatedCalls[0].reject(new Error('Late isolated sharing failure'));
+          await recoveredShare;
+          isolatedCalls[1].reject(new isolatedCalls[1].DOMException('Cancelled', 'AbortError'));
+          await repeatedLinkShare;
+          rejectOriginalShare(new Error('Late original sharing failure'));
+          await originalShare;
+          assert(field('public-bundle-share-hint').hidden && field('options-share-hint').hidden &&
+            !share.disabled && field('myPublicBundleOut').value === retainedBundle &&
+            field('myCiphertextOut').value === retainedCiphertext &&
+            sharingApp.document.querySelectorAll('[data-native-share-context]').length === 1,
+            'Isolated sharing mishandled cancellation, stale failures, exchange state, or cleanup');
         } finally {
           sharingFrame.remove();
         }

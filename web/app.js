@@ -66,6 +66,9 @@ let validatedPeerCiphertextValue = null;
 let peerCiphertextComputing = false;
 let optionsShareAttempt = 0;
 let publicBundleShareAttempt = 0;
+let preparedShareFrame = null;
+let activeShareFrame = null;
+let useIsolatedSharing = false;
 let initialOptions;
 let lengthManuallyChosen = false;
 
@@ -1244,6 +1247,59 @@ function getShareRestriction(data) {
   return null;
 }
 
+function prepareShareContext() {
+  if (preparedShareFrame) return;
+  const frame = document.createElement('iframe');
+  frame.hidden = true;
+  frame.setAttribute('allow', 'web-share');
+  frame.dataset.nativeShareContext = 'prepared';
+  document.body.append(frame);
+  preparedShareFrame = frame;
+}
+
+function canShareInPreparedContext(data) {
+  const shareNavigator = preparedShareFrame?.contentWindow?.navigator;
+  return typeof shareNavigator?.share === 'function' &&
+    (typeof shareNavigator.canShare !== 'function' || shareNavigator.canShare(data));
+}
+
+async function shareInPreparedContext(data) {
+  if (!canShareInPreparedContext(data)) {
+    throw new DOMException('The isolated context cannot share these data.', 'NotSupportedError');
+  }
+  activeShareFrame?.remove();
+  const frame = preparedShareFrame;
+  preparedShareFrame = null;
+  activeShareFrame = frame;
+  frame.dataset.nativeShareContext = 'active';
+  prepareShareContext();
+  const shareWindow = frame.contentWindow;
+  const ShareDOMException = shareWindow.DOMException;
+  try {
+    await shareWindow.navigator.share(data);
+  } catch (error) {
+    if (error instanceof ShareDOMException) throw new DOMException(error.message, error.name);
+    throw error;
+  } finally {
+    frame.remove();
+    if (activeShareFrame === frame) activeShareFrame = null;
+  }
+}
+
+async function shareNatively(data) {
+  if (useIsolatedSharing) return shareInPreparedContext(data);
+  try {
+    await navigator.share(data);
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== 'InvalidStateError' ||
+        !navigator.userActivation?.isActive || !canShareInPreparedContext(data)) throw error;
+    // Firefox Android can leave a share pending per Navigator (Mozilla bug 2063832).
+    console.warn('Retrying native sharing in an isolated same-origin context:', error);
+    useIsolatedSharing = true;
+    return shareInPreparedContext(data);
+  }
+}
+
 function updateOptionsShareUI() {
   const linkReason = getShareRestriction({ url: location.href });
   const bundleReason = getShareRestriction({ text: getValue('myPublicBundleOut') || 'Public Bundle' });
@@ -1261,6 +1317,8 @@ function updateOptionsShareUI() {
   explanation.querySelectorAll('[data-sharing-reason]').forEach((paragraph) => {
     paragraph.hidden = !reasons.has(paragraph.dataset.sharingReason);
   });
+  // Existing same-origin frames receive activation from the next trusted user click.
+  if (!linkReason || !bundleReason) prepareShareContext();
   return !linkReason;
 }
 
@@ -1288,7 +1346,7 @@ async function sharePublicBundle() {
   updateOptionsShareUI();
   hideErrorBox('public-bundle-share-hint');
   try {
-    await navigator.share({ text });
+    await shareNatively({ text });
   } catch (error) {
     if (generation !== resetGeneration || attempt !== publicBundleShareAttempt ||
         (error instanceof DOMException && error.name === 'AbortError')) return;
@@ -1308,7 +1366,7 @@ async function shareOptionsLink() {
   updateOptionsShareUI();
   hideErrorBox('options-share-hint');
   try {
-    await navigator.share({ url });
+    await shareNatively({ url });
   } catch (error) {
     if (generation !== resetGeneration || attempt !== optionsShareAttempt ||
         (error instanceof DOMException && error.name === 'AbortError')) return;

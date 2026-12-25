@@ -22,6 +22,13 @@ browser controls concurrent dialogs. Late errors from older attempts do not
 overwrite the latest attempt.
 Expanded sharing errors include the browser's error name and message, so mobile
 failures can be diagnosed without access to a developer console.
+For Mozilla bug 2063832 (Firefox Android only sharing once per page load), an
+`InvalidStateError` can retry in a prepared, same-origin frame, provided the
+click still has user activation and that frame supports the data. Further shares
+use fresh prepared frames, without reloading or moving the exchange state.
+At most two hidden sharing frames are retained; unsupported sharing and other
+errors still use the existing handling. Native Android behavior needs device
+validation in addition to the browser regression tests.
 Native sharing requires an HTTP(S) link; directly opened `file:` links can only
 be copied.
 Messages appear as individual boxes ordered by error, warning, and notice.

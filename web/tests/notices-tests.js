@@ -72,7 +72,11 @@ const NOTICE_TEST_SCENARIOS = {
   clipboardFailed: async (test, step) => {
     const { app, field, patch, fail, start, prepareCiphertext } = test;
     patch(app.navigator, 'clipboard', { writeText: async () => fail() });
-    if (step === 'step-0') field('copyOptionsLinkButton').click();
+    if (step === 'step-0') {
+      patch(app.navigator, 'share', undefined);
+      app.updateOptionsShareUI();
+      field('copyOptionsLinkButton').click();
+    }
     else if (step === 'step-1') {
       await start();
       field('lockPublicKeyButton').click();
@@ -84,6 +88,8 @@ const NOTICE_TEST_SCENARIOS = {
     }
   },
   optionsChanged: async ({ app, field, patch, input }) => {
+    patch(app.navigator, 'share', undefined);
+    app.updateOptionsShareUI();
     patch(app.navigator, 'clipboard', { writeText: async () => { input('maxLength', '8'); } });
     field('copyOptionsLinkButton').click();
   },

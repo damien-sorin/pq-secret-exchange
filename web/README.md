@@ -15,8 +15,10 @@ restrictions; no informational notice boxes are shown for these restrictions.
 Copying remains available. In step 2, Lock is the primary action until the local
 bundle is fixed, then Continue becomes primary and generates the partial secret
 once the partner bundle is valid.
-Step 1 keeps Start as primary, followed by Reset and Copy link as secondary
-actions. Share link follows when supported.
+Step 1 keeps Start as primary, followed by Reset and either Share config (when
+supported) or Copy config. A failed configuration share hides Share config and
+reveals Copy config for the rest of the page session; cancellation is not a
+failure. Bundle copying and sharing in step 2 remain separate actions.
 Share buttons remain usable while a previous share promise is unsettled; the
 browser controls concurrent dialogs. Late errors from older attempts do not
 overwrite the latest attempt.

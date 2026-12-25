@@ -177,16 +177,20 @@
         const shareButton = app.document.getElementById('shareOptionsLinkButton');
         const shareError = app.document.getElementById('options-share-hint');
         const sharingExplanation = app.document.getElementById('sharingExplanation');
-        const shareDescriptors = ['share', 'canShare'].map((name) =>
+        const shareDescriptors = ['share', 'canShare', 'userActivation'].map((name) =>
           Object.getOwnPropertyDescriptor(app.navigator, name));
         const originalLength = optionsLength.value;
         let shareCalls = 0;
         let sharedData;
         try {
+          Object.defineProperty(app.navigator, 'userActivation', {
+            configurable: true, value: { isActive: false },
+          });
           Object.defineProperty(app.navigator, 'share', { configurable: true, value: undefined });
           app.updateOptionsShareUI();
           assert(shareButton.hidden && shareButton.disabled && sharingExplanation.hidden &&
-            !app.document.getElementById('options-share-unavailable') && !optionsButton.disabled,
+            !app.document.getElementById('options-share-unavailable') &&
+            !optionsButton.hidden && !optionsButton.disabled,
             'Unsupported sharing was not hidden or disabled copying');
           app.setExplanationsVisible(true);
           assert(!sharingExplanation.hidden &&
@@ -199,12 +203,13 @@
           });
           Object.defineProperty(app.navigator, 'canShare', { configurable: true, value: () => false });
           app.updateOptionsShareUI();
-          assert(shareButton.hidden && shareButton.disabled, 'Unsupported link sharing remained visible');
+          assert(shareButton.hidden && shareButton.disabled && !optionsButton.hidden,
+            'Unsupported link sharing remained visible or hid copying');
           Object.defineProperty(app.navigator, 'canShare', { configurable: true, value: () => true });
           app.updateOptionsShareUI();
-          assert(!shareButton.hidden && !shareButton.disabled && sharingExplanation.hidden &&
+          assert(!shareButton.hidden && !shareButton.disabled && optionsButton.hidden && sharingExplanation.hidden &&
             shareButton.previousElementSibling === optionsButton,
-            'The share button is not available beside copying');
+            'Supported configuration sharing did not replace copying');
           optionsLength.value = '-1';
           await app.shareOptionsLink();
           assert(shareCalls === 0, 'Invalid configuration was shared');
@@ -242,38 +247,54 @@
           await app.shareOptionsLink();
           rejectOldShare(new Error('Late failure from the previous share'));
           await oldShare;
-          assert(shareError.hidden && !shareButton.disabled, 'A stale share failure overwrote a newer attempt');
+          assert(shareError.hidden && !shareButton.hidden && optionsButton.hidden,
+            'A stale share failure overwrote a newer attempt or triggered copying');
+          Object.defineProperty(app.navigator, 'share', {
+            configurable: true, value: async () => { throw new app.DOMException('Cancelled', 'AbortError'); },
+          });
+          await app.shareOptionsLink();
+          assert(shareError.hidden && !shareButton.hidden && !shareButton.disabled && optionsButton.hidden,
+            'Cancelling sharing produced an error or switched to copying');
+          let failedShareCalls = 0;
           Object.defineProperty(app.navigator, 'share', {
             configurable: true, value: async () => {
+              failedShareCalls++;
               throw new app.DOMException('Another share dialog is open', 'InvalidStateError');
             },
           });
           await app.shareOptionsLink();
-          assert(!shareError.hidden && !shareButton.disabled,
-            'Native concurrent-share rejection was hidden or permanently disabled sharing');
+          assert(!shareError.hidden && shareButton.hidden && shareButton.disabled &&
+            !optionsButton.hidden && !optionsButton.disabled,
+            'A native sharing failure did not switch from sharing to copying');
           assert(shareError.textContent.includes('InvalidStateError: Another share dialog is open'),
             'The sharing notice did not identify the native concurrency failure');
           app.setLanguage('en');
           assert(shareError.textContent.includes('Browser error: InvalidStateError: Another share dialog is open'),
             'Changing language lost the native sharing diagnostic');
+          assert(shareButton.textContent === 'Share config' &&
+            optionsButton.querySelector('[data-i18n="copyOptionsLink"]').textContent === 'Copy config' &&
+            app.document.getElementById('startExchangeButton').textContent === 'Start',
+            'English configuration actions were not renamed');
           app.setLanguage('de');
-          Object.defineProperty(app.navigator, 'share', {
-            configurable: true, value: async () => { throw new app.DOMException('Cancelled', 'AbortError'); },
-          });
+          app.updateOptionsShareUI();
           await app.shareOptionsLink();
-          assert(shareError.hidden && !shareButton.disabled, 'Cancelling sharing produced an error');
+          assert(failedShareCalls === 1 && shareButton.hidden && !optionsButton.hidden,
+            'Refreshing the UI or changing language re-enabled failed sharing');
+          app.eval('optionsSharingFailed = false');
+          app.updateOptionsShareUI();
           Object.defineProperty(app.navigator, 'share', {
             configurable: true, value: async () => { throw new app.DOMException('Denied', 'NotAllowedError'); },
           });
           await app.shareOptionsLink();
-          assert(!shareError.hidden && !shareButton.disabled &&
+          assert(!shareError.hidden && shareButton.hidden && !optionsButton.hidden &&
             shareError.textContent.includes('NotAllowedError: Denied'),
             'A sharing failure was not displayed or left the button disabled');
         } finally {
-          ['share', 'canShare'].forEach((name, index) => {
+          ['share', 'canShare', 'userActivation'].forEach((name, index) => {
             if (shareDescriptors[index]) Object.defineProperty(app.navigator, name, shareDescriptors[index]);
             else delete app.navigator[name];
           });
+          app.eval('optionsSharingFailed = false');
           optionsLength.value = originalLength;
           app.hideErrorBox('options-share-hint');
           app.updateFormatOptions();
@@ -285,6 +306,8 @@
           partnerBundleLabel.textContent === 'Public Bundle des Partners',
           'Public-bundle labels are incorrect');
         assert(app.document.getElementById('options-title').textContent === 'Austausch konfigurieren' &&
+          shareButton.textContent === 'Konfig Teilen' &&
+          optionsButton.querySelector('[data-i18n="copyOptionsLink"]').textContent === 'Konfig kopieren' &&
           optionsButton.closest('.step-actions').children[0].id === 'startExchangeButton' &&
           optionsButton.previousElementSibling.id === 'resetOptionsButton' &&
           optionsButton.previousElementSibling.textContent === 'Zurücksetzen' &&
@@ -345,7 +368,7 @@
           localLinkNotice.hidden === (app.location.protocol !== 'file:') &&
           localLinkNotice.closest('.notice.warning') &&
           optionsPanel.querySelector('.step-number').textContent === '1' &&
-          startButton.textContent === 'Austausch Starten' &&
+          startButton.textContent === 'Starten' &&
           optionsButton.parentElement === startButton.parentElement &&
           preview.rows === 1 && preview.readOnly && preview.value &&
           !optionsPanel.querySelector('[onclick*="secretPreview"]') &&
@@ -2137,6 +2160,8 @@
           assert(isolatedCalls.length === 0 && !field('options-share-hint').hidden,
             'Isolated sharing was attempted without user activation');
           sharingApp.hideErrorBox('options-share-hint');
+          sharingApp.eval('optionsSharingFailed = false');
+          sharingApp.updateOptionsShareUI();
           sharingApp.navigator.userActivation.isActive = true;
           let nativeCalls = 0;
           let rejectOriginalShare;

@@ -66,6 +66,7 @@ let validatedPeerCiphertextValue = null;
 let peerCiphertextComputing = false;
 let optionsShareAttempt = 0;
 let publicBundleShareAttempt = 0;
+let optionsSharingFailed = false;
 let preparedShareFrame = null;
 let activeShareFrame = null;
 let useIsolatedSharing = false;
@@ -1304,9 +1305,11 @@ function updateOptionsShareUI() {
   const linkReason = getShareRestriction({ url: location.href });
   const bundleReason = getShareRestriction({ text: getValue('myPublicBundleOut') || 'Public Bundle' });
   const linkButton = getElement('shareOptionsLinkButton');
-  linkButton.hidden = !!linkReason;
+  const canShareOptions = !linkReason && !optionsSharingFailed;
+  linkButton.hidden = !canShareOptions;
   // Native sharing handles concurrency; its promise can outlive the dialog.
-  linkButton.disabled = !!linkReason;
+  linkButton.disabled = !canShareOptions;
+  getElement('copyOptionsLinkButton').hidden = canShareOptions;
   const bundleButton = getElement('sharePublicBundleButton');
   bundleButton.hidden = !!bundleReason;
   bundleButton.disabled = !!bundleReason || !appState.locks.publicKeyLocked ||
@@ -1319,7 +1322,7 @@ function updateOptionsShareUI() {
   });
   // Existing same-origin frames receive activation from the next trusted user click.
   if (!linkReason || !bundleReason) prepareShareContext();
-  return !linkReason;
+  return canShareOptions;
 }
 
 function sharingError(error) {
@@ -1371,6 +1374,7 @@ async function shareOptionsLink() {
     if (generation !== resetGeneration || attempt !== optionsShareAttempt ||
         (error instanceof DOMException && error.name === 'AbortError')) return;
     console.error('Error sharing options link:', error);
+    optionsSharingFailed = true;
     showErrorBox('options-share-hint', sharingError(error));
   } finally {
     updateOptionsShareUI();

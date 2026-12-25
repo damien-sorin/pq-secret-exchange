@@ -251,6 +251,12 @@
           await app.shareOptionsLink();
           assert(!shareError.hidden && !shareButton.disabled,
             'Native concurrent-share rejection was hidden or permanently disabled sharing');
+          assert(shareError.textContent.includes('InvalidStateError: Another share dialog is open'),
+            'The sharing notice did not identify the native concurrency failure');
+          app.setLanguage('en');
+          assert(shareError.textContent.includes('Browser error: InvalidStateError: Another share dialog is open'),
+            'Changing language lost the native sharing diagnostic');
+          app.setLanguage('de');
           Object.defineProperty(app.navigator, 'share', {
             configurable: true, value: async () => { throw new app.DOMException('Cancelled', 'AbortError'); },
           });
@@ -260,7 +266,8 @@
             configurable: true, value: async () => { throw new app.DOMException('Denied', 'NotAllowedError'); },
           });
           await app.shareOptionsLink();
-          assert(!shareError.hidden && !shareButton.disabled && shareError.textContent.includes('nicht geteilt'),
+          assert(!shareError.hidden && !shareButton.disabled &&
+            shareError.textContent.includes('NotAllowedError: Denied'),
             'A sharing failure was not displayed or left the button disabled');
         } finally {
           ['share', 'canShare'].forEach((name, index) => {
@@ -604,7 +611,10 @@
             const strings = app.eval('translations[language]');
             for (const key of Object.keys(strings).filter((key) => key.endsWith('Short'))) {
               const shortText = app.t(key).toLowerCase().replace(/[.!?]$/, '');
-              const longText = app.t(key.slice(0, -5), { actual: 1567, expected: 1568, message: 'Diagnostic details' })
+              const longText = app.t(key.slice(0, -5), {
+                ...app.eval('NOTICE_DEFINITIONS')[key.slice(0, -5)].sampleParams,
+                actual: 1567, expected: 1568, message: 'Diagnostic details',
+              })
                 .replace(/<[^>]*>/g, '').toLowerCase();
               assert(longText.length > shortText.length && !longText.includes(shortText),
                 `${lang}.${key} repeats the summary instead of adding details`);
@@ -2081,6 +2091,8 @@
           assert(field('public-bundle-share-hint').dataset.noticeKey === 'sharingFailed' && !share.disabled &&
             field('keyStatus').textContent === sharingApp.t('keyLocked'),
             'Failed bundle sharing did not display a registered error or restore the action');
+          assert(field('public-bundle-share-hint').textContent.includes('Error: Share failed'),
+            'The bundle sharing notice lost the browser diagnostic');
           sharingApp.hideErrorBox('public-bundle-share-hint');
           field('peerPublicBundleIn').value = field('myPublicBundleOut').value;
           field('peerPublicBundleIn').dispatchEvent(new sharingApp.Event('input', { bubbles: true }));

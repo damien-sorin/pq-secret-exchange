@@ -101,6 +101,7 @@ const NOTICE_TEST_SCENARIOS = {
       assertNoticeTest(!field('shareOptionsLinkButton').disabled, 'Share action remained disabled');
       field('shareOptionsLinkButton').click();
     }
+    return { reason: `Error: ${NOTICE_TEST_DIAGNOSTIC}` };
   },
   localLinkNotice: async () => {},
   keyNotReady: async ({ app, startWithoutKeys }) => {

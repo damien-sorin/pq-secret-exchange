@@ -10,7 +10,10 @@ const NOTICE_DEFINITIONS = {
   previewFailed: { kind: 'error', steps: ['step-0'] },
   clipboardFailed: { kind: 'error', steps: ['step-0', 'step-1', 'step-2'] },
   optionsChanged: { kind: 'error', steps: ['step-0'] },
-  sharingFailed: { kind: 'error', steps: ['step-0', 'step-1'] },
+  sharingFailed: {
+    kind: 'error', steps: ['step-0', 'step-1'],
+    sampleParams: { reason: 'InvalidStateError: A previous share is still pending.' },
+  },
   localLinkNotice: { kind: 'warning', steps: ['step-0'] },
   keyNotReady: { kind: 'error', steps: ['step-1'] },
   peerKeyRequired: { kind: 'error', steps: ['step-1'] },

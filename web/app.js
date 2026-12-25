@@ -1264,6 +1264,13 @@ function updateOptionsShareUI() {
   return !linkReason;
 }
 
+function sharingError(error) {
+  const reason = error instanceof Error || error instanceof DOMException
+    ? `${error.name}: ${error.message}`
+    : String(error);
+  return localizedError('sharingFailed', { reason });
+}
+
 async function sharePublicBundle() {
   const text = getValue('myPublicBundleOut');
   if (!appState.locks.publicKeyLocked || !appState.keys.publicBundle || !text) {
@@ -1286,7 +1293,7 @@ async function sharePublicBundle() {
     if (generation !== resetGeneration || attempt !== publicBundleShareAttempt ||
         (error instanceof DOMException && error.name === 'AbortError')) return;
     console.error('Error sharing public bundle:', error);
-    showErrorBox('public-bundle-share-hint', localizedError('sharingFailed'));
+    showErrorBox('public-bundle-share-hint', sharingError(error));
   } finally {
     updateOptionsShareUI();
   }
@@ -1306,7 +1313,7 @@ async function shareOptionsLink() {
     if (generation !== resetGeneration || attempt !== optionsShareAttempt ||
         (error instanceof DOMException && error.name === 'AbortError')) return;
     console.error('Error sharing options link:', error);
-    showErrorBox('options-share-hint', localizedError('sharingFailed'));
+    showErrorBox('options-share-hint', sharingError(error));
   } finally {
     updateOptionsShareUI();
   }

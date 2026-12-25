@@ -20,6 +20,8 @@ actions. Share link follows when supported.
 Share buttons remain usable while a previous share promise is unsettled; the
 browser controls concurrent dialogs. Late errors from older attempts do not
 overwrite the latest attempt.
+Expanded sharing errors include the browser's error name and message, so mobile
+failures can be diagnosed without access to a developer console.
 Native sharing requires an HTTP(S) link; directly opened `file:` links can only
 be copied.
 Messages appear as individual boxes ordered by error, warning, and notice.

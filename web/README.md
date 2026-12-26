@@ -127,6 +127,8 @@ validation in addition to the browser regression tests.
 Native sharing requires an HTTP(S) link; directly opened `file:` links can only
 be copied.
 Messages appear as individual boxes ordered by success, error, notice, and warning.
+Their icons identify the category visually; localized category names remain available
+to screen readers.
 Field severity remains error, warning, notice, success: a success box never
 overrides an input error or an identical-data warning.
 Click a box or use its keyboard-focusable heading to show or hide full details.

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="appTitle">PQ-KEM Schlüsselaustausch</title>
-  <link rel="stylesheet" href="styles.css?v=4.45">
+  <link rel="stylesheet" href="styles.css?v=4.47">
 </head>
 <body>
   <header>
@@ -20,7 +20,7 @@
     <section class="step-item exchange-options" id="step-0" data-expanded="true" aria-labelledby="options-title">
       <button type="button" class="step-header options-toggle" aria-expanded="true" aria-controls="step0-content" onclick="toggleStepExpand('step-0')">
         <span class="step-header-content">
-          <span class="step-number">1</span>
+          <span class="step-number" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--step-color)"/><circle cx="16" cy="12" r="2" fill="var(--step-color)"/><circle cx="10" cy="18" r="2" fill="var(--step-color)"/></svg></span>
           <span class="step-title" id="options-title" data-i18n="exchangeOptions">Austausch konfigurieren</span>
         </span>
         <span class="step-toggle" aria-hidden="true">▼</span>
@@ -65,7 +65,7 @@
     <div class="step-item" id="step-1">
       <button type="button" class="step-header options-toggle" aria-expanded="false" aria-controls="exchange-content" onclick="toggleStepExpand('step-1')">
         <span class="step-header-content">
-          <span class="step-number">2</span>
+          <span class="step-number" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h15m-3-3 3 3-3 3M20 20H5m3-3-3 3 3 3"/><circle cx="7" cy="9" r="2"/><path d="m8.5 10.5 3 3m-1-1 1-1"/><circle cx="17" cy="15" r="2"/><path d="m15.5 13.5-3-3m1 1-1 1"/></svg></span>
           <span class="step-title" data-i18n="step1Title">Schlüsselaustausch vorbereiten</span>
         </span>
         <span class="step-toggle" aria-hidden="true">▼</span>
@@ -130,7 +130,7 @@
     <div class="step-item" id="step-2">
       <button type="button" class="step-header options-toggle" aria-expanded="false" aria-controls="secret-content" onclick="toggleStepExpand('step-2')">
         <span class="step-header-content">
-          <span class="step-number">3</span>
+          <span class="step-number" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h15m-3-3 3 3-3 3M20 20H5m3-3-3 3 3 3"/><circle cx="8" cy="12" r="2.5"/><path d="M10.5 12H18m-2 0v2m-3-2v2"/></svg></span>
           <span class="step-title" data-i18n="step3Title">Teilgeheimnisse austauschen</span>
         </span>
         <span class="step-toggle" aria-hidden="true">▼</span>
@@ -198,7 +198,7 @@
     <section class="step-item completion-step" id="step-3" aria-labelledby="completion-title">
       <button type="button" class="step-header options-toggle" aria-expanded="false" aria-controls="completion-content" onclick="toggleStepExpand('step-3')">
         <span class="step-header-content">
-          <span class="step-number">4</span>
+          <span class="step-number" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m2 9 4-3 4 1 2 2-3 3a1.5 1.5 0 0 1-2 0l-1-1"/><path d="m12 9 2-2 4-1 4 3-3 5-1.5 1.5-4-4"/><path d="m6 11 5.5 5.5a1.4 1.4 0 0 0 2 0l.5-.5m-4-1 2 2a1.4 1.4 0 0 0 2 0m-1-4 2.5 2.5a1.4 1.4 0 0 0 2 0"/></svg></span>
           <span class="step-title" id="completion-title" data-i18n="completionTitle">Abschluss</span>
         </span>
         <span class="step-toggle" aria-hidden="true">▼</span>
@@ -206,9 +206,9 @@
       <div class="step-content" id="completion-content">
         <fieldset class="step-controls" id="step5-content" data-phase="5" disabled hidden>
           <div class="completion-card">
+            <svg class="completion-icon completion-handshake-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 9 4-3 4 1 2 2-3 3a1.5 1.5 0 0 1-2 0l-1-1"/><path d="m12 9 2-2 4-1 4 3-3 5-1.5 1.5-4-4"/><path d="m6 11 5.5 5.5a1.4 1.4 0 0 0 2 0l.5-.5m-4-1 2 2a1.4 1.4 0 0 0 2 0m-1-4 2.5 2.5a1.4 1.4 0 0 0 2 0"/></svg>
             <div class="completion-content">
               <div class="completion-heading">
-                <svg class="completion-icon completion-key-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M11 12 21 2v4h-2v2h-2l-3 3"/></svg>
                 <h2 id="completion-success" role="status" tabindex="-1" data-i18n="completionSuccess">Gemeinsames Geheimnis bereit</h2>
               </div>
               <div class="completion-secret-row">
@@ -221,9 +221,9 @@
             </div>
           </div>
           <div class="sas-hint completion-sas">
+            <svg class="completion-icon completion-code-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><g fill="currentColor" stroke="none"><circle cx="7" cy="10" r="1"/><circle cx="12" cy="10" r="1"/><circle cx="17" cy="10" r="1"/><circle cx="7" cy="14" r="1"/><circle cx="12" cy="14" r="1"/><circle cx="17" cy="14" r="1"/></g></svg>
             <div class="completion-content">
               <div class="completion-heading">
-                <svg class="completion-icon completion-code-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><g fill="currentColor" stroke="none"><circle cx="7" cy="10" r="1"/><circle cx="12" cy="10" r="1"/><circle cx="17" cy="10" r="1"/><circle cx="7" cy="14" r="1"/><circle cx="12" cy="14" r="1"/><circle cx="17" cy="14" r="1"/></g></svg>
                 <h2><span class="tooltip"><button type="button" class="tooltip-trigger" aria-describedby="sas-tooltip" data-i18n="completionSasTitle">SAS Prüfcode</button><span class="tooltip-content" id="sas-tooltip" role="tooltip" data-i18n="sasDescription">SAS ist ein kurzer Prüfcode. Vergleicht ihn über einen unabhängigen, vertrauenswürdigen Kanal.</span></span></h2>
               </div>
               <strong class="sas" id="sasFingerprint">____-____</strong>
@@ -311,7 +311,7 @@
   <script src="libs/hybrid-secret.js?v=1.1"></script>
   <script src="libs/crypto-api.js?v=1.1"></script>
   <script src="translations.js?v=4.59"></script>
-  <script src="notices.js?v=1.16"></script>
+  <script src="notices.js?v=1.17"></script>
   <script src="controls.js?v=1.14"></script>
   <script src="app.js?v=4.66"></script>
 </body>

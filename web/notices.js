@@ -1,5 +1,11 @@
 const NOTICE_ORDER = ['success', 'error', 'info', 'warning'];
 const NOTICE_FIELD_PRIORITY = ['error', 'warning', 'info', 'success'];
+const NOTICE_ICONS = {
+  success: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16.5 9"/>',
+  error: '<path d="M8 3h8l5 5v8l-5 5H8l-5-5V8Z"/><path d="m9 9 6 6m0-6-6 6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+  warning: '<path d="M12 3 2.5 20h19Z"/><path d="M12 9v5m0 3h.01"/>',
+};
 const NOTICE_STEPS = [
   { id: 'step-0', title: 'exchangeOptions' },
   { id: 'step-1', title: 'step1Title' },
@@ -148,7 +154,7 @@ function initializeNotice(message) {
   const box = document.createElement('details');
   box.classList.add('notice', message.dataset.notice);
   box.hidden = true;
-  box.innerHTML = '<summary><span class="notice-heading"></span><span class="notice-short"></span></summary><div class="notice-body"></div>';
+  box.innerHTML = '<summary><svg class="notice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg><span class="notice-heading"></span><span class="notice-short"></span></summary><div class="notice-body"></div>';
   message.replaceWith(box);
   box.querySelector('.notice-body').append(message);
   box.addEventListener('click', (event) => {
@@ -170,6 +176,11 @@ function refreshNotices() {
         (message.hasAttribute('data-explanation') && !document.getElementById('show-explanations')?.checked);
       if (box.hidden) box.open = false;
       const kind = message.dataset.notice;
+      const icon = box.querySelector('.notice-icon');
+      if (icon.dataset.noticeKind !== kind) {
+        icon.innerHTML = NOTICE_ICONS[kind];
+        icon.dataset.noticeKind = kind;
+      }
       const heading = box.querySelector('.notice-heading');
       const title = t(`notice${kind[0].toUpperCase()}${kind.slice(1)}One`);
       if (heading.textContent !== title) heading.textContent = title;

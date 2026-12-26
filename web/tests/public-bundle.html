@@ -179,7 +179,8 @@
         const optionsPanel = app.document.querySelector('.exchange-options');
         const visibleSteps = [...app.document.querySelectorAll('#step-guide > .step-item')];
         assert(visibleSteps.length === 4 &&
-          visibleSteps.map((step) => step.querySelector('.step-number').textContent).join(',') === '1,2,3,4' &&
+          visibleSteps.every((step) => step.querySelector('.step-number[aria-hidden="true"] > svg')) &&
+          new Set(visibleSteps.map((step) => step.querySelector('.step-number svg').innerHTML)).size === 4 &&
           app.document.getElementById('peerPublicBundleIn').closest('.step-item') === visibleSteps[1] &&
           app.document.getElementById('myCiphertextOut').closest('.step-item') === visibleSteps[2] &&
           app.document.getElementById('peerCiphertextIn').closest('.step-item') === visibleSteps[2] &&
@@ -397,7 +398,7 @@
           !mappingSelect.disabled && !optionsLength.disabled && !optionsButton.disabled &&
           localLinkNotice.hidden === (app.location.protocol !== 'file:') &&
           localLinkNotice.closest('.notice.warning') &&
-          optionsPanel.querySelector('.step-number').textContent === '1' &&
+          optionsPanel.querySelector('.step-number[aria-hidden="true"] > svg') &&
           startButton.textContent === 'Starten' &&
           optionsButton.parentElement === startButton.parentElement &&
           preview.rows === 1 && preview.readOnly && preview.value &&
@@ -618,8 +619,9 @@
             app.setNoticeVisible(registered.id, true, [noticeField.id]);
             assert(registered.dataset.notice === 'error' &&
               registered.closest('.notice.error').parentElement === noticeGroup('error').querySelector('.notice-items') &&
+              registered.closest('.notice').querySelector('.notice-icon').dataset.noticeKind === 'error' &&
               registered.closest('.notice').querySelector('.notice-short').textContent === app.t('clipboardFailedShort'),
-              'The registry did not determine notice category, grouping, and summary');
+              'The registry did not update notice category, icon, grouping, and summary');
             for (const key of ['unregisteredTestNotice', 'invalidFormatOptions']) {
               let rejected = false;
               try { app.setNoticeKey(registered, key); }
@@ -708,6 +710,14 @@
               'A collapsed notice does not exclusively show the short text');
             const short = hintBox.querySelector('.notice-short');
             const style = app.getComputedStyle(short);
+            const summary = hintBox.querySelector('summary');
+            const icon = summary.querySelector('.notice-icon');
+            const iconBounds = icon.getBoundingClientRect();
+            const summaryBounds = summary.getBoundingClientRect();
+            assert(icon.getAttribute('aria-hidden') === 'true' && icon.dataset.noticeKind === 'info' &&
+              icon.children.length > 0 && iconBounds.width <= 20 &&
+              short.getBoundingClientRect().left - summaryBounds.left < 40,
+              'The notice icon does not leave enough room for the summary');
             const collapsedHeight = hintBox.getBoundingClientRect().height;
             const collapsedShort = short.getBoundingClientRect();
             assert(collapsedHeight > 0 &&
@@ -771,11 +781,9 @@
             else noticeFrame.setAttribute('style', oldFrameStyle);
           }
           const headingStyle = app.getComputedStyle(noticeGroup('info').querySelector('.notice-heading'));
-          const strongStyle = app.getComputedStyle(app.document.querySelector('#step3-info strong'));
-          const sizeRatio = parseFloat(headingStyle.fontSize) / parseFloat(strongStyle.fontSize);
-          assert(sizeRatio > 1 && sizeRatio <= 1.15 &&
-            Number(headingStyle.fontWeight) >= Number(strongStyle.fontWeight),
-            'The notice heading is not slightly larger and at least as bold as emphasized text');
+          assert(headingStyle.position === 'absolute' && headingStyle.clipPath === 'inset(50%)' &&
+            headingStyle.display !== 'none' && headingStyle.visibility !== 'hidden',
+            'The localized notice category is not visually hidden while remaining accessible');
           app.showStepHint(3, 'hintWaitKey');
           assert(noticeField.dataset.noticeLevel === 'warning' &&
             noticeGroup('warning').querySelector('.notice-heading').textContent === 'Warnung' &&
@@ -3116,9 +3124,13 @@
             'Completion contains distracting exchange controls or its copy action is misplaced');
           const card = field('step5-content').querySelector('.completion-card');
           const sasCard = field('step5-content').querySelector('.completion-sas');
+          const completedBadge = resultStep.querySelector('.step-number');
+          assert(completedBadge.querySelector('svg').checkVisibility() &&
+            completionApp.getComputedStyle(completedBadge, '::after').content.includes('✓'),
+            'The completion icon or completed-state check is missing');
           assert(!field('completion-success').hidden && card.contains(field('completion-success')) &&
             field('completion-success').getAttribute('role') === 'status' &&
-            card.querySelector('.completion-key-icon[aria-hidden="true"]') && !card.querySelector('.notice') &&
+            card.querySelector('.completion-handshake-icon[aria-hidden="true"]') && !card.querySelector('.notice') &&
             sasCard && !card.contains(sasCard) && sasCard.contains(field('sasFingerprint')) &&
             sasCard.querySelector('.completion-code-icon[aria-hidden="true"]') &&
             sasCard.querySelector('h2 .tooltip-trigger').textContent === 'SAS Prüfcode' &&
@@ -3248,18 +3260,20 @@
                 return (bounds.left + bounds.right) / 2;
               };
               for (const [resultCard, icon, heading, value] of [
-                [card, card.querySelector('.completion-key-icon'), field('completion-success'), field('secretMask')],
+                [card, card.querySelector('.completion-handshake-icon'), field('completion-success'), field('secretMask')],
                 [sasCard, sasCard.querySelector('.completion-code-icon'), sasCard.querySelector('h2'), field('sasFingerprint')],
               ]) {
                 const bounds = resultCard.getBoundingClientRect();
                 const iconBounds = icon.getBoundingClientRect();
                 const headingBounds = heading.getBoundingClientRect();
                 const valueBounds = value.getBoundingClientRect();
+                const iconStyle = completionApp.getComputedStyle(icon);
                 assert(iconBounds.left >= bounds.left && iconBounds.right <= bounds.right &&
                   iconBounds.top >= bounds.top && iconBounds.bottom <= bounds.bottom &&
-                  iconBounds.right <= headingBounds.left && headingBounds.bottom <= valueBounds.top &&
-                  Math.abs((iconBounds.top + iconBounds.bottom) / 2 - (headingBounds.top + headingBounds.bottom) / 2) < 1 &&
-                  Math.abs((iconBounds.left + headingBounds.right) / 2 - center(resultCard)) < 1 &&
+                  iconBounds.left - bounds.left < 16 && iconBounds.top - bounds.top < 16 &&
+                  iconStyle.position === 'absolute' && Number(iconStyle.opacity) <= 0.2 &&
+                  iconStyle.pointerEvents === 'none' && headingBounds.bottom <= valueBounds.top &&
+                  Math.abs(center(heading) - center(resultCard)) < 1 &&
                   Math.abs(center(value) - center(resultCard)) < 1,
                   `Completion heading or value is misaligned at ${width}px`);
               }

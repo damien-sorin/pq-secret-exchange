@@ -325,6 +325,9 @@ async function expectApplicationNotice(app, key, stepId, definition, params = {}
     const summary = box.querySelector('summary');
     assertNoticeTest(summary.checkVisibility() && box.classList.contains(definition.kind) &&
       message.dataset.notice === definition.kind, `${key}: wrong category or invisible summary (${lang})`);
+    const icon = summary.querySelector('.notice-icon');
+    assertNoticeTest(icon?.dataset.noticeKind === definition.kind && icon.getAttribute('aria-hidden') === 'true' &&
+      icon.children.length > 0, `${key}: wrong or missing category icon (${lang})`);
     assertNoticeTest(box.querySelector('.notice-short').textContent === app.t(`${key}Short`, params),
       `${key}: wrong short text (${lang})`);
     assertNoticeTest(box.querySelector('.notice-heading').textContent ===

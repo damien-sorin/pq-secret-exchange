@@ -1,3 +1,47 @@
+const outputWidths = new WeakMap();
+const outputResizeObserver = new ResizeObserver((entries) => {
+  entries.forEach(({ target, contentRect }) => {
+    if (outputWidths.get(target) === contentRect.width) return;
+    outputWidths.set(target, contentRect.width);
+    updateOutputFieldHeight(target);
+  });
+});
+
+function updateOutputFieldHeight(field) {
+  if (!(field instanceof HTMLTextAreaElement) || field.rows !== 1 ||
+      !field.matches('[data-control="output"] textarea, [data-control="preview"] textarea') ||
+      !field.getClientRects().length) return;
+
+  const computed = getComputedStyle(field);
+  const lineHeight = parseFloat(computed.lineHeight);
+  const borders = parseFloat(computed.borderTopWidth) + parseFloat(computed.borderBottomWidth);
+  const properties = ['height', 'min-height', 'max-height', 'padding-top', 'padding-bottom', 'field-sizing', 'overflow-y'];
+  const saved = properties.map((name) => [name, field.style.getPropertyValue(name), field.style.getPropertyPriority(name)]);
+  field.style.setProperty('height', '0');
+  field.style.setProperty('min-height', '0');
+  field.style.setProperty('max-height', 'none');
+  field.style.setProperty('padding-top', '0');
+  field.style.setProperty('padding-bottom', '0');
+  field.style.setProperty('field-sizing', 'fixed');
+  field.style.setProperty('overflow-y', 'hidden');
+  const lines = Math.max(1, Math.round(field.scrollHeight / lineHeight));
+  saved.forEach(([name, value, priority]) => {
+    if (value) field.style.setProperty(name, value, priority);
+    else field.style.removeProperty(name);
+  });
+
+  if (lines === 1) {
+    delete field.dataset.multilineOutput;
+    field.style.removeProperty('--output-lines');
+    field.style.removeProperty('--output-borders');
+    return;
+  }
+  const unbounded = field.classList.contains('preview-output') || field.classList.contains('final-secret-output');
+  field.style.setProperty('--output-lines', String(unbounded ? lines : Math.min(lines, 3)));
+  field.style.setProperty('--output-borders', `${borders}px`);
+  field.dataset.multilineOutput = '';
+}
+
 function initializeActionsControl(container) {
   const actions = [...container.children];
   if (!container.dataset.label || actions.length === 0 ||
@@ -96,6 +140,7 @@ function initializeControls(inputActions, selectActions, copyAction, resetAction
       }
     }
     container.append(content);
+    if (control !== 'input') outputResizeObserver.observe(field);
   });
 
   const resetTemplate = document.getElementById('reset-control-template');

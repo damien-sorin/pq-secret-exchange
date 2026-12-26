@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="appTitle">PQ-KEM Schlüsselaustausch</title>
-  <link rel="stylesheet" href="styles.css?v=4.43">
+  <link rel="stylesheet" href="styles.css?v=4.44">
 </head>
 <body>
   <header>
@@ -57,7 +57,7 @@
           <button type="button" class="btn" id="startExchangeButton" data-i18n="startExchange" onclick="startExchange()">Starten</button>
           <button type="button" class="btn ghost" id="resetOptionsButton" data-i18n="resetOptions" data-i18n-title="resetOptionsDescription" data-i18n-aria-label="resetOptionsAccessible" title="Stellt die beim Öffnen gewählten Optionen wieder her und setzt den Austausch zurück." aria-label="Zurücksetzen – stellt die beim Öffnen gewählten Optionen wieder her und setzt den Austausch zurück." onclick="resetFromStep(0)">Zurücksetzen</button>
           <button type="button" class="btn ghost copy-feedback" id="copyOptionsLinkButton" onclick="copyOptionsLink(this)"><span data-i18n="copyOptionsLink">Konfig kopieren</span><span class="copy-confirmation" data-i18n="copied">Kopiert ✓</span></button>
-          <button type="button" class="btn ghost" id="shareOptionsLinkButton" data-i18n="shareOptionsLink" onclick="shareOptionsLink()" hidden disabled>Konfig Teilen</button>
+          <button type="button" class="btn ghost copy-feedback" id="shareOptionsLinkButton" onclick="shareOptionsLink()" hidden disabled><span data-i18n="shareOptionsLink">Konfig Teilen</span><span class="copy-confirmation" data-i18n="shared">Geteilt ✓</span></button>
         </div>
       </div>
     </section>
@@ -119,7 +119,7 @@
             <button type="button" class="btn" id="generateSecretButton" data-i18n="generateSecret" onclick="generateSecret()" disabled>Weiter</button>
             <span data-reset-control="step" data-from="1"></span>
             <span id="publicBundleCopyAction"></span>
-            <button type="button" class="btn ghost" id="sharePublicBundleButton" data-i18n="share" onclick="sharePublicBundle()" hidden disabled>Teilen</button>
+            <button type="button" class="btn ghost copy-feedback" id="sharePublicBundleButton" onclick="sharePublicBundle()" hidden disabled><span data-i18n="share">Teilen</span><span class="copy-confirmation" data-i18n="shared">Geteilt ✓</span></button>
             <button type="button" class="btn ghost" id="pastePeerBundleButton" data-i18n="pasteClipboard" data-i18n-title="pasteClipboardDescription" onclick="pastePeerInput('peerPublicBundleIn')" disabled>Einfügen</button>
           </div>
         </fieldset>
@@ -189,7 +189,7 @@
             <button type="button" class="btn" id="computeSharedSecretButton" data-i18n="showSecret" onclick="showSharedSecret()" hidden disabled>Weiter</button>
             <span data-reset-control="step" data-from="3" data-reset-handler="ciphertext"></span>
             <span id="ciphertextCopyAction"></span>
-            <button type="button" class="btn ghost" id="shareCiphertextButton" data-i18n="share" onclick="shareCiphertext()" hidden disabled>Teilen</button>
+            <button type="button" class="btn ghost copy-feedback" id="shareCiphertextButton" onclick="shareCiphertext()" hidden disabled><span data-i18n="share">Teilen</span><span class="copy-confirmation" data-i18n="shared">Geteilt ✓</span></button>
             <button type="button" class="btn ghost" id="pastePeerCiphertextButton" data-i18n="pasteClipboard" data-i18n-title="pasteClipboardDescription" onclick="pastePeerInput('peerCiphertextIn')" disabled>Einfügen</button>
           </div>
         </fieldset>
@@ -238,7 +238,7 @@
           <div class="btn-row step-actions">
             <span id="passwordCopyAction"></span>
             <button type="button" class="btn ghost copy-feedback" id="copySASButton" onclick="copySAS(this)" disabled><span data-i18n="copySAS">Prüfcode kopieren</span><span class="copy-confirmation" data-i18n="copied">Kopiert ✓</span></button>
-            <button type="button" class="btn ghost" id="shareSASButton" data-i18n="shareSAS" onclick="shareSAS()" hidden disabled>Prüfcode teilen</button>
+            <button type="button" class="btn ghost copy-feedback" id="shareSASButton" onclick="shareSAS()" hidden disabled><span data-i18n="shareSAS">Prüfcode teilen</span><span class="copy-confirmation" data-i18n="shared">Geteilt ✓</span></button>
           </div>
         </fieldset>
       </div>
@@ -310,9 +310,9 @@
   <script src="libs/ml-kem.js?v=1.0"></script>
   <script src="libs/hybrid-secret.js?v=1.1"></script>
   <script src="libs/crypto-api.js?v=1.1"></script>
-  <script src="translations.js?v=4.58"></script>
-  <script src="notices.js?v=1.15"></script>
-  <script src="controls.js?v=1.13"></script>
-  <script src="app.js?v=4.63"></script>
+  <script src="translations.js?v=4.59"></script>
+  <script src="notices.js?v=1.16"></script>
+  <script src="controls.js?v=1.14"></script>
+  <script src="app.js?v=4.65"></script>
 </body>
 </html>

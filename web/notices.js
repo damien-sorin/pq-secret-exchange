@@ -8,7 +8,7 @@ const NOTICE_STEPS = [
 ];
 const STEP_SUCCESS_NOTICES = {
   'step-0': [['optionsLinkCopied', 'optionsLinkShared']],
-  'step-1': [['ownBundleFixed'], ['peerBundleFormatValid']],
+  'step-1': [['ownBundleFixed', 'ownBundleCopied', 'ownBundleShared'], ['peerBundleFormatValid']],
   'step-2': [['ownCiphertextFixed', 'ownCiphertextCopied', 'ownCiphertextShared'], ['peerCiphertextFormatValid']],
 };
 const NOTICE_DEFINITIONS = {
@@ -43,6 +43,8 @@ const NOTICE_DEFINITIONS = {
   hintSendBundleValidated: { kind: 'info', steps: ['step-1'] },
   hintShareBundle: { kind: 'info', steps: ['step-1'] },
   ownBundleFixed: { kind: 'success', steps: ['step-1'] },
+  ownBundleCopied: { kind: 'success', steps: ['step-1'] },
+  ownBundleShared: { kind: 'success', steps: ['step-1'] },
   peerBundleFormatValid: { kind: 'success', steps: ['step-1'] },
   identicalPublicBundles: { kind: 'warning', steps: ['step-1'] },
   ciphertextNotReady: { kind: 'error', steps: ['step-2'] },

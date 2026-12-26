@@ -63,8 +63,11 @@ the same step and merely expanding a step do not reset it.
 Steps turn green as soon as all their intended success notices are visible:
 configuration copied or shared; own bundle fixed and partner bundle valid;
 own partial secret fixed and partner partial secret valid; result calculated.
-The partial-secret notice distinguishes a fixed output from one successfully
-copied or shared; cancelling or failing a transfer only fixes the output.
+The bundle and partial-secret notices distinguish a fixed output from one
+successfully copied or shared; cancelling or failing a transfer only fixes the output.
+All Share buttons briefly confirm completion, just like Copy. A pending or
+cancelled browser dialog is not reported as successfully shared, and completed
+sharing does not confirm receipt by the partner.
 This visual success does not advance the exchange or enable an unfinished calculation.
 Active errors still take precedence. Enabled primary actions use their step's color;
 disabled and secondary actions retain their existing styling.
@@ -91,8 +94,9 @@ remain until the input is changed or reset, including after advancing the exchan
 The local send hint names the available action: copy and send to the partner,
 or share with the partner. It appears as soon as output is ready and
 is replaced by a green locking confirmation when Copy or Share is pressed,
-including cancelled or failed attempts. This confirms fixed local data, not
-successful delivery or copying; errors are still displayed separately.
+including cancelled or failed attempts. After a successful transfer, that
+confirmation identifies whether the output was copied or shared. Errors are
+still displayed separately.
 Each action hint is replaced one-for-one, preserving the happy-path step height.
 Generating new output restores its hint;
 copying key details or the final secret does not dismiss an exchange send hint.
@@ -159,6 +163,10 @@ Hovering over an approximate count explains that it is theoretical capacity, not
 an actual file size or security strength. The character count follows the byte
 count. This is not a guarantee of entropy. Invalid encodings
 are identified explicitly instead of showing a decoded length.
+Wrapped one-line output fields adapt to the available width; public-key and
+nonce outputs show up to three lines, while the preview and shared secret grow
+to fit their contents. Multiline output areas use whole line heights plus half
+the line spacing. Existing three-line exchange fields remain scrollable.
 Steps use a consistent one-rem gap between content sections, tighter half-rem
 gaps within notice stacks, and separated action footers with compact buttons.
 

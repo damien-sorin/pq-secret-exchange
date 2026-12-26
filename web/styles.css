@@ -717,8 +717,14 @@
     textarea[rows="3"] {
       /* Add half the line spacing, split above and below the text. */
       padding-block: calc(0.25lh - 0.25em);
-      min-height: calc(3.5lh - 0.5em + 2px);
-      height: calc(3.5lh - 0.5em + 2px);
+      min-height: calc(3.5lh - 0.5em + 2 * var(--field-border-width));
+      height: calc(3.5lh - 0.5em + 2 * var(--field-border-width));
+    }
+    :is([data-control="output"], [data-control="preview"]) textarea[data-multiline-output] {
+      field-sizing: fixed;
+      padding-block: calc(0.25lh - 0.25em);
+      height: calc(var(--output-lines) * 1lh + 0.5lh - 0.5em + var(--output-borders));
+      min-height: calc(var(--output-lines) * 1lh + 0.5lh - 0.5em + var(--output-borders));
     }
     .btn-row { display: flex; gap: 0.5rem; }
     button.btn {

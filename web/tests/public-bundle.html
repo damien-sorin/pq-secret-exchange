@@ -234,6 +234,8 @@
           const sharedUrl = new URL(sharedData.url);
           assert(Object.keys(sharedData).join(',') === 'url' &&
             app.document.getElementById('options-transfer-hint').dataset.noticeKey === 'optionsLinkShared' &&
+            shareButton.hasAttribute('data-copy-feedback') &&
+            shareButton.querySelector('.copy-confirmation').textContent === 'Geteilt ✓' &&
             sharedUrl.searchParams.get('mapping') === mappingSelect.value &&
             sharedUrl.searchParams.get('length') === '8' &&
             [...sharedUrl.searchParams.keys()].length === 2 && !sharedUrl.hash && !shareButton.disabled,
@@ -247,6 +249,9 @@
             },
           });
           const pendingShare = app.shareOptionsLink();
+          assert(!shareButton.hasAttribute('data-copy-feedback') &&
+            app.document.getElementById('options-transfer-hint').dataset.noticeKey === 'hintShareOptions',
+            'An unsettled configuration share was reported as completed');
           const pendingCalls = shareCalls;
           await app.shareOptionsLink();
           assert(!shareButton.disabled && shareCalls === pendingCalls + 1,
@@ -270,7 +275,8 @@
             configurable: true, value: async () => { throw new app.DOMException('Cancelled', 'AbortError'); },
           });
           await app.shareOptionsLink();
-          assert(shareError.hidden && !shareButton.hidden && !shareButton.disabled && optionsButton.hidden,
+          assert(shareError.hidden && !shareButton.hidden && !shareButton.disabled && optionsButton.hidden &&
+            !shareButton.hasAttribute('data-copy-feedback'),
             'Cancelling sharing produced an error or switched to copying');
           let failedShareCalls = 0;
           Object.defineProperty(app.navigator, 'share', {
@@ -289,7 +295,8 @@
           app.setLanguage('en');
           assert(shareError.textContent.includes('Browser error: InvalidStateError: Another share dialog is open'),
             'Changing language lost the native sharing diagnostic');
-          assert(shareButton.textContent === 'Share config' &&
+          assert(shareButton.querySelector('[data-i18n="shareOptionsLink"]').textContent === 'Share config' &&
+            shareButton.querySelector('.copy-confirmation').textContent === 'Shared ✓' &&
             optionsButton.querySelector('[data-i18n="copyOptionsLink"]').textContent === 'Copy config' &&
             app.document.getElementById('startExchangeButton').textContent === 'Start',
             'English configuration actions were not renamed');
@@ -324,7 +331,7 @@
           partnerBundleLabel.textContent === 'Public Bundle des Partners',
           'Public-bundle labels are incorrect');
         assert(app.document.getElementById('options-title').textContent === 'Austausch konfigurieren' &&
-          shareButton.textContent === 'Konfig Teilen' &&
+          shareButton.querySelector('[data-i18n="shareOptionsLink"]').textContent === 'Konfig Teilen' &&
           optionsButton.querySelector('[data-i18n="copyOptionsLink"]').textContent === 'Konfig kopieren' &&
           optionsButton.closest('.step-actions').children[0].id === 'startExchangeButton' &&
           optionsButton.previousElementSibling.id === 'resetOptionsButton' &&
@@ -1807,6 +1814,74 @@
           frame.hidden = true;
         }
 
+        const outputLayoutFrame = document.createElement('iframe');
+        outputLayoutFrame.style.width = '320px';
+        try {
+          const loaded = new Promise((resolve, reject) => {
+            outputLayoutFrame.addEventListener('load', resolve, { once: true });
+            outputLayoutFrame.addEventListener('error', () => reject(new Error('Output layout fixture failed to load')), { once: true });
+          });
+          outputLayoutFrame.src = '../index.html';
+          document.body.append(outputLayoutFrame);
+          await loaded;
+          const layoutApp = outputLayoutFrame.contentWindow;
+          const doc = layoutApp.document;
+          layoutApp.eval('appState.completed.add(0)');
+          doc.querySelectorAll('.step-item').forEach((step) => { step.dataset.expanded = 'true'; });
+          doc.querySelectorAll('fieldset.step-controls').forEach((group) => { group.hidden = false; group.disabled = false; });
+          doc.querySelector('.completion-secret').hidden = false;
+          doc.getElementById('secretMask').hidden = true;
+          const outputs = [...doc.querySelectorAll('[data-control="output"] textarea, [data-control="preview"] textarea')];
+          const dynamic = outputs.filter((field) => field.rows === 1);
+          const fixed = outputs.filter((field) => field.rows === 3);
+          assert(outputs.length === 7 && dynamic.length === 4 && fixed.length === 3,
+            'The output-height fixture does not cover every output field');
+          outputs.forEach((field) => layoutApp.displayElement(field.id, 'M'.repeat(field.rows === 3 ? 2500 : 64)));
+          doc.querySelectorAll('.step-status').forEach((details) => { details.open = true; });
+          const hasExactHeight = (field, lines) => {
+            const style = layoutApp.getComputedStyle(field);
+            const line = parseFloat(style.lineHeight);
+            const font = parseFloat(style.fontSize);
+            const borders = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+            const inner = field.getBoundingClientRect().height - borders;
+            return Math.abs(inner - (lines * line + (line - font) / 2)) < 0.25 &&
+              Math.abs(parseFloat(style.paddingTop) - (line - font) / 4) < 0.1 &&
+              Math.abs(parseFloat(style.paddingBottom) - (line - font) / 4) < 0.1;
+          };
+          await waitFor(() => dynamic.every((field) => field.hasAttribute('data-multiline-output')),
+            'Hidden multiline outputs did not adapt when opened');
+          for (const field of outputs) {
+            const lines = field.rows === 3 ? 3 : Number(field.style.getPropertyValue('--output-lines'));
+            assert(lines >= 2 && hasExactHeight(field, lines),
+              `${field.id} is not sized to whole lines plus half the line spacing`);
+            if (field.classList.contains('preview-output') || field.classList.contains('final-secret-output')) {
+              assert(field.scrollHeight <= field.clientHeight + 1, `${field.id} clips its wrapped output`);
+            }
+          }
+          assert(fixed.every((field) => field.scrollHeight > field.clientHeight),
+            'Long three-line exchange outputs are no longer scrollable');
+          outputLayoutFrame.style.width = '1200px';
+          await waitFor(() => ['myPublicKeyXOut', 'myNonceOut'].every((id) =>
+            !doc.getElementById(id).hasAttribute('data-multiline-output')),
+          'Output heights did not adapt when the viewport widened');
+          outputLayoutFrame.style.width = '320px';
+          await waitFor(() => dynamic.every((field) => field.hasAttribute('data-multiline-output')),
+            'Output heights did not adapt when the viewport narrowed');
+          doc.documentElement.style.fontSize = '20px';
+          await waitFor(() => outputs.every((field) => {
+            const lines = field.rows === 3 ? 3 : Number(field.style.getPropertyValue('--output-lines'));
+            return lines >= 2 && hasExactHeight(field, lines);
+          }), 'Output heights did not follow a font-size change');
+          dynamic.forEach((field) => layoutApp.displayElement(field.id, 'abc'));
+          assert(dynamic.every((field) => !field.hasAttribute('data-multiline-output')),
+            'Outputs did not return to the single-line layout after shortening their values');
+          dynamic.forEach((field) => layoutApp.displayElement(field.id, 'M'.repeat(64)));
+          assert(dynamic.every((field) => field.hasAttribute('data-multiline-output')),
+            'Outputs did not update their heights when their values wrapped again');
+        } finally {
+          outputLayoutFrame.remove();
+        }
+
         app.resetFromStep(1);
         app.lockPublicKey();
         const api = app.eval('CryptoAPI');
@@ -2241,7 +2316,10 @@
           expectPrimaryAction(sharingApp, 1, 'generateSecretButton');
           await sharingApp.sharePublicBundle();
           assert(sharingApp.eval('appState.locks.publicKeyLocked') && next.disabled &&
-            Object.keys(shared).join(',') === 'text' && shared.text === field('myPublicBundleOut').value,
+            Object.keys(shared).join(',') === 'text' && shared.text === field('myPublicBundleOut').value &&
+            field('step2-info').dataset.noticeKey === 'ownBundleShared' &&
+            share.hasAttribute('data-copy-feedback') &&
+            share.querySelector('.copy-confirmation').textContent === 'Geteilt ✓',
             'The fixed public bundle was not shared as exact text');
           let rejectOldBundleShare;
           let bundleShareCalls = 0;
@@ -2253,6 +2331,8 @@
             },
           });
           const oldBundleShare = sharingApp.sharePublicBundle();
+          assert(!share.hasAttribute('data-copy-feedback'),
+            'An unsettled bundle share was reported as completed');
           await sharingApp.sharePublicBundle();
           assert(!share.disabled && bundleShareCalls === 2, 'An unsettled promise blocked bundle sharing');
           rejectOldBundleShare(new Error('Late bundle share failure'));
@@ -2276,7 +2356,9 @@
           });
           sharingApp.updateOptionsShareUI();
           await sharingApp.sharePublicBundle();
-          assert(field('public-bundle-share-hint').hidden, 'Cancelling bundle sharing displayed an error');
+          assert(field('public-bundle-share-hint').hidden && !share.hasAttribute('data-copy-feedback') &&
+            field('step2-info').dataset.noticeKey === 'ownBundleShared',
+            'Cancelling bundle sharing changed a completed transfer or showed new feedback');
           Object.defineProperty(sharingApp.navigator, 'share', {
             configurable: true, value: async () => { throw new Error('Share failed'); },
           });
@@ -2314,13 +2396,17 @@
           });
           await sharingApp.shareCiphertext();
           assert(sharingApp.eval('appState.locks.ciphertextLocked') &&
-            Object.keys(shared).join(',') === 'text' && shared.text === field('myCiphertextOut').value,
+            Object.keys(shared).join(',') === 'text' && shared.text === field('myCiphertextOut').value &&
+            field('step4-info').dataset.noticeKey === 'ownCiphertextShared' &&
+            ciphertextShare.hasAttribute('data-copy-feedback') &&
+            ciphertextShare.querySelector('.copy-confirmation').textContent === sharingApp.t('shared'),
             'Ciphertext sharing did not send exactly the displayed Base64 text');
           Object.defineProperty(sharingApp.navigator, 'share', {
             configurable: true, value: async () => { throw new sharingApp.DOMException('Cancelled', 'AbortError'); },
           });
           await sharingApp.shareCiphertext();
-          assert(field('ciphertext-share-hint').hidden && !ciphertextShare.hidden && ciphertextCopy.hidden,
+          assert(field('ciphertext-share-hint').hidden && !ciphertextShare.hidden && ciphertextCopy.hidden &&
+            !ciphertextShare.hasAttribute('data-copy-feedback'),
             'Cancelling ciphertext sharing incorrectly triggered copying');
           let rejectOldCiphertextShare;
           Object.defineProperty(sharingApp.navigator, 'share', {
@@ -3065,15 +3151,31 @@
           completionApp.updateOptionsShareUI();
           assert(sasCopy.hidden && !sasShare.hidden && !sasShare.disabled,
             'Supported sharing did not replace verification copying');
+          let finishSASShare;
+          Object.defineProperty(completionApp.navigator, 'share', {
+            configurable: true, value: () => new Promise((resolve) => { finishSASShare = resolve; }),
+          });
+          const pendingSASShare = completionApp.shareSAS();
+          assert(!sasShare.hasAttribute('data-copy-feedback'),
+            'An unsettled verification-code share was reported as completed');
+          finishSASShare();
+          await pendingSASShare;
+          assert(sasShare.hasAttribute('data-copy-feedback'), 'Completed verification sharing was not acknowledged');
+          Object.defineProperty(completionApp.navigator, 'share', {
+            configurable: true, value: async () => { throw new completionApp.DOMException('Cancelled', 'AbortError'); },
+          });
           await completionApp.shareSAS();
-          assert(!sasShare.hidden && sasCopy.hidden && field('sas-share-hint').hidden,
+          assert(!sasShare.hidden && sasCopy.hidden && field('sas-share-hint').hidden &&
+            !sasShare.hasAttribute('data-copy-feedback'),
             'Verification share cancellation triggered the error fallback');
           let shared;
           Object.defineProperty(completionApp.navigator, 'share', {
             configurable: true, value: async (data) => { shared = data; },
           });
           await completionApp.shareSAS();
-          assert(shared.text === field('sasFingerprint').textContent && Object.keys(shared).length === 1,
+          assert(shared.text === field('sasFingerprint').textContent && Object.keys(shared).length === 1 &&
+            sasShare.hasAttribute('data-copy-feedback') &&
+            sasShare.querySelector('.copy-confirmation').textContent === completionApp.t('shared'),
             'Verification sharing included the shared secret or another payload');
           Object.defineProperty(completionApp.navigator, 'share', {
             configurable: true, value: async () => { throw new Error('SAS share denied'); },

@@ -75,6 +75,8 @@ const publicBundleSharing = { attempt: 0, failed: false };
 const ciphertextSharing = { attempt: 0, failed: false };
 const sasSharing = { attempt: 0, failed: false };
 const attemptedTransfers = new Set();
+let bundleTransferAttempt = 0;
+let bundleTransfer = null;
 let ciphertextTransferAttempt = 0;
 let ciphertextTransfer = null;
 let optionsSharingFailed = false;
@@ -190,7 +192,7 @@ function updateExchangeHint(stepId, hint) {
 
 function updateExchangeHints() {
   updateExchangeHint(2, appState.keys.publicBundle
-    ? attemptedTransfers.has('myPublicBundleOut') ? 'ownBundleFixed'
+    ? attemptedTransfers.has('myPublicBundleOut') ? bundleTransfer?.key || 'ownBundleFixed'
       : getElement('sharePublicBundleButton').hidden ? 'hintSendBundleValidated' : 'hintShareBundle' : null);
   updateExchangeHint(3, appState.currentStep >= 1
     ? validatedPeerBundleValue !== null && validatedPeerBundleValue === getValue('peerPublicBundleIn')
@@ -221,7 +223,8 @@ function markTransferAttempt(fieldId) {
   if (fieldId === 'myPublicBundleOut') {
     if (!appState.locks.publicKeyLocked) lockPublicKey();
     attemptedTransfers.add(fieldId);
-    updateExchangeHint(2, 'ownBundleFixed');
+    updateExchangeHints();
+    return ++bundleTransferAttempt;
   } else if (fieldId === 'myCiphertextOut') {
     if (!appState.locks.ciphertextLocked) lockCiphertext();
     updateExchangeHints();
@@ -229,11 +232,17 @@ function markTransferAttempt(fieldId) {
   }
 }
 
-function markTransferSuccess(fieldId, text, key, attempt) {
-  if (fieldId !== 'myCiphertextOut' || !appState.locks.ciphertextLocked ||
-      !appState.ciphertextReady || getValue(fieldId) !== text ||
-      (ciphertextTransfer && ciphertextTransfer.attempt > attempt)) return;
-  ciphertextTransfer = { key, attempt };
+function markTransferSuccess(fieldId, text, action, attempt) {
+  if (getOutputText(fieldId) !== text) return;
+  if (fieldId === 'myPublicBundleOut') {
+    if (!appState.locks.publicKeyLocked || !appState.keys.publicBundle ||
+        (bundleTransfer && bundleTransfer.attempt > attempt)) return;
+    bundleTransfer = { key: `ownBundle${action}`, attempt };
+  } else if (fieldId === 'myCiphertextOut') {
+    if (!appState.locks.ciphertextLocked || !appState.ciphertextReady ||
+        (ciphertextTransfer && ciphertextTransfer.attempt > attempt)) return;
+    ciphertextTransfer = { key: `ownCiphertext${action}`, attempt };
+  } else return;
   updateExchangeHints();
 }
 
@@ -430,6 +439,7 @@ function resetStepContent(stepNum) {
     case 1:
       appState.generationEventCounts.publicBundle = 0;
       attemptedTransfers.delete('myPublicBundleOut');
+      bundleTransfer = null;
       appState.keys.pq = { pk: null, sk: null };
       appState.keys.classical = { pk: null, sk: null };
       appState.keys.nonce = null;
@@ -580,6 +590,7 @@ async function initMyKeys(regenerate = false) {
     displayElement('myNonceOut', CryptoAPI.encodeBase64(nonce));
     const publicBundle = CryptoAPI.encodeBase64(appState.keys.publicBundle);
     attemptedTransfers.delete('myPublicBundleOut');
+    bundleTransfer = null;
     displayElement('myPublicBundleOut', publicBundle);
     appState.generationEventCounts.publicBundle = entropyPool.getEventCount();
     
@@ -1082,6 +1093,7 @@ function updateSecretVisibility() {
   const revealed = ready && secretVisible;
   getElement('secretMask').hidden = revealed;
   getElement('finalPasswordOut').closest('[data-control]').hidden = !revealed;
+  if (revealed) updateOutputFieldHeight(getElement('finalPasswordOut'));
   const button = getElement('toggleSecretButton');
   button.disabled = !ready;
   button.setAttribute('aria-pressed', String(revealed));
@@ -1576,7 +1588,7 @@ function sharingError(error) {
   return localizedError('sharingFailed', { reason: getErrorReason(error) });
 }
 
-async function shareExchangeOutput(fieldId, hintId, ready, missingKey, state) {
+async function shareExchangeOutput(fieldId, hintId, ready, missingKey, state, buttonId) {
   const text = getOutputText(fieldId);
   if (!ready || !text) {
     showErrorBox(hintId, localizedError(missingKey));
@@ -1594,13 +1606,15 @@ async function shareExchangeOutput(fieldId, hintId, ready, missingKey, state) {
   }
   const generation = resetGeneration;
   const attempt = ++state.attempt;
+  clearCopyFeedback(getElement(buttonId));
   updateOptionsShareUI();
   hideErrorBox(hintId);
   try {
     const transferAttempt = markTransferAttempt(fieldId);
     await shareNatively({ text });
-    if (generation !== resetGeneration || attempt !== state.attempt) return;
-    markTransferSuccess(fieldId, text, 'ownCiphertextShared', transferAttempt);
+    if (generation !== resetGeneration || attempt !== state.attempt || getOutputText(fieldId) !== text) return;
+    markTransferSuccess(fieldId, text, 'Shared', transferAttempt);
+    showCopyFeedback(getElement(buttonId));
   } catch (error) {
     if (generation !== resetGeneration || attempt !== state.attempt ||
         (error instanceof DOMException && error.name === 'AbortError')) return;
@@ -1614,17 +1628,17 @@ async function shareExchangeOutput(fieldId, hintId, ready, missingKey, state) {
 
 function sharePublicBundle() {
   return shareExchangeOutput('myPublicBundleOut', 'public-bundle-share-hint',
-    !!appState.keys.publicBundle, 'keyNotReady', publicBundleSharing);
+    !!appState.keys.publicBundle, 'keyNotReady', publicBundleSharing, 'sharePublicBundleButton');
 }
 
 function shareCiphertext() {
   return shareExchangeOutput('myCiphertextOut', 'ciphertext-share-hint',
-    appState.ciphertextReady, 'ciphertextNotReady', ciphertextSharing);
+    appState.ciphertextReady, 'ciphertextNotReady', ciphertextSharing, 'shareCiphertextButton');
 }
 
 function shareSAS() {
   return shareExchangeOutput('sasFingerprint', 'sas-share-hint',
-    isSASReady(), 'sasNotReady', sasSharing);
+    isSASReady(), 'sasNotReady', sasSharing, 'shareSASButton');
 }
 
 function copySAS(button) {
@@ -1637,6 +1651,7 @@ async function shareOptionsLink() {
   const url = getOptionsLink(options);
   const generation = resetGeneration;
   const attempt = ++optionsShareAttempt;
+  clearCopyFeedback(getElement('shareOptionsLinkButton'));
   appState.locks.optionsLocked = true;
   optionsTransfer = null;
   updateOptionsShareUI();
@@ -1649,6 +1664,7 @@ async function shareOptionsLink() {
       return;
     }
     optionsTransfer = { ...options, key: 'optionsLinkShared' };
+    showCopyFeedback(getElement('shareOptionsLinkButton'));
   } catch (error) {
     if (generation !== resetGeneration || attempt !== optionsShareAttempt ||
         (error instanceof DOMException && error.name === 'AbortError')) return;
@@ -1890,6 +1906,7 @@ function displayElement(id, value) {
   const el = getElement(id);
   if (el) {
     el.value = value;
+    updateOutputFieldHeight(el);
     updateOutputCount(id);
   }
 }
@@ -1898,6 +1915,7 @@ function clearElementById(id) {
   const el = getElement(id);
   if (el) {
     el.value = '';
+    updateOutputFieldHeight(el);
     delete el.dataset.encodedBits;
     updateOutputCount(id);
   }
@@ -1938,16 +1956,23 @@ async function copyText(elementId, btn) {
     return;
   }
   if (generation !== resetGeneration) return;
-  markTransferSuccess(elementId, text, 'ownCiphertextCopied', transferAttempt);
+  markTransferSuccess(elementId, text, 'Copied', transferAttempt);
   if (['clipboardFailed', 'copyEmpty', 'sasNotReady'].includes(localizedErrors.get(hintId)?.translationKey)) {
     hideErrorBox(hintId);
   }
   showCopyFeedback(btn);
 }
 
-function showCopyFeedback(btn) {
+function clearCopyFeedback(btn) {
   if (!btn) return;
   clearTimeout(copyFeedbackTimers.get(btn));
+  copyFeedbackTimers.delete(btn);
+  delete btn.dataset.copyFeedback;
+}
+
+function showCopyFeedback(btn) {
+  if (!btn) return;
+  clearCopyFeedback(btn);
   btn.dataset.copyFeedback = 'true';
   const timer = setTimeout(() => {
     delete btn.dataset.copyFeedback;

@@ -2,6 +2,7 @@ const NOTICE_TEST_CONTEXTS = {
   localLinkNotice: 'file:',
   sharingFailed: 'web',
   hintShareBundle: 'web',
+  ownBundleShared: 'web',
   hintShareCiphertext: 'web',
   ownCiphertextShared: 'web',
   hintShareOptions: 'web',
@@ -214,9 +215,20 @@ const NOTICE_TEST_SCENARIOS = {
     await start();
   },
   ownBundleFixed: async ({ app, field, patch, start }) => {
+    patch(app.navigator, 'clipboard', { writeText: async () => { throw new Error('Copy denied'); } });
+    await start();
+    await app.copyText('myPublicBundleOut', field('copyPublicBundleButton'));
+  },
+  ownBundleCopied: async ({ app, field, patch, start }) => {
     patch(app.navigator, 'clipboard', { writeText: async () => {} });
     await start();
     await app.copyText('myPublicBundleOut', field('copyPublicBundleButton'));
+  },
+  ownBundleShared: async ({ app, patch, start }) => {
+    patch(app.navigator, 'share', async () => {});
+    patch(app.navigator, 'canShare', () => true);
+    await start();
+    await app.sharePublicBundle();
   },
   peerBundleFormatValid: async ({ field, start, input }) => {
     await start();

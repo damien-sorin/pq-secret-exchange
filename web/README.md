@@ -22,9 +22,8 @@ then opens step 4. After a calculation failure, Continue allows retrying it.
 Step 1 places the independently generated secret preview in an expandable
 status box, which reports when the preview is running, stopped, or unavailable.
 Completion uses separate centered cards: a green result card with a short
-success heading and a blue SAS information card. Decorative checkmark and
-information icons sit to the left of their respective card contents, or above
-them on narrow screens. The secret is masked by default; the eye button reveals or hides
+success heading and a blue SAS information card. Decorative key and code icons
+sit beside their centered headings in both cards. The secret is masked by default; the eye button reveals or hides
 the full output. The secret stays centered independently of the eye button,
 which moves below it on narrow screens. Copy secret always copies the actual result, even while masked.
 New results and resets restore masking. This is visual masking, not encryption.

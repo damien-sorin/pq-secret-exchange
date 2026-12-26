@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="appTitle">PQ-KEM Schlüsselaustausch</title>
-  <link rel="stylesheet" href="styles.css?v=4.42">
+  <link rel="stylesheet" href="styles.css?v=4.43">
 </head>
 <body>
   <header>
@@ -206,9 +206,11 @@
       <div class="step-content" id="completion-content">
         <fieldset class="step-controls" id="step5-content" data-phase="5" disabled hidden>
           <div class="completion-card">
-            <span class="completion-check" aria-hidden="true">✓</span>
             <div class="completion-content">
-              <h2 id="completion-success" role="status" tabindex="-1" data-i18n="completionSuccess">Gemeinsames Geheimnis bereit</h2>
+              <div class="completion-heading">
+                <svg class="completion-icon completion-key-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M11 12 21 2v4h-2v2h-2l-3 3"/></svg>
+                <h2 id="completion-success" role="status" tabindex="-1" data-i18n="completionSuccess">Gemeinsames Geheimnis bereit</h2>
+              </div>
               <div class="completion-secret-row">
                 <span class="secret-mask" id="secretMask" aria-hidden="true">********</span>
                 <section class="completion-secret" data-control="output" data-field-id="finalPasswordOut" data-label="yourPassword" data-length-kind="secret" data-rows="1" data-copy="always" data-copy-label="copyPassword" data-copy-id="copyPasswordButton" data-copy-target="passwordCopyAction" data-secret hidden></section>
@@ -219,9 +221,11 @@
             </div>
           </div>
           <div class="sas-hint completion-sas">
-            <span class="completion-info" aria-hidden="true">i</span>
             <div class="completion-content">
-              <h2><span class="tooltip"><button type="button" class="tooltip-trigger" aria-describedby="sas-tooltip" data-i18n="completionSasTitle">SAS Prüfcode</button><span class="tooltip-content" id="sas-tooltip" role="tooltip" data-i18n="sasDescription">SAS ist ein kurzer Prüfcode. Vergleicht ihn über einen unabhängigen, vertrauenswürdigen Kanal.</span></span></h2>
+              <div class="completion-heading">
+                <svg class="completion-icon completion-code-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><g fill="currentColor" stroke="none"><circle cx="7" cy="10" r="1"/><circle cx="12" cy="10" r="1"/><circle cx="17" cy="10" r="1"/><circle cx="7" cy="14" r="1"/><circle cx="12" cy="14" r="1"/><circle cx="17" cy="14" r="1"/></g></svg>
+                <h2><span class="tooltip"><button type="button" class="tooltip-trigger" aria-describedby="sas-tooltip" data-i18n="completionSasTitle">SAS Prüfcode</button><span class="tooltip-content" id="sas-tooltip" role="tooltip" data-i18n="sasDescription">SAS ist ein kurzer Prüfcode. Vergleicht ihn über einen unabhängigen, vertrauenswürdigen Kanal.</span></span></h2>
+              </div>
               <strong class="sas" id="sasFingerprint">____-____</strong>
             </div>
           </div>

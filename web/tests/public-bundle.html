@@ -953,7 +953,7 @@
             step.setAttribute('data-expanded', 'true');
             primary.hidden = false;
             try {
-              for (const width of [320, 375, 1000]) {
+              for (const width of [320, 375, 480, 481, 600, 1000]) {
                 footerFrame.style.width = `${width}px`;
                 const bounds = row.getBoundingClientRect();
                 const primaryBounds = primary.getBoundingClientRect();
@@ -2978,9 +2978,9 @@
           const sasCard = field('step5-content').querySelector('.completion-sas');
           assert(!field('completion-success').hidden && card.contains(field('completion-success')) &&
             field('completion-success').getAttribute('role') === 'status' &&
-            card.querySelector('.completion-check').textContent === '✓' && !card.querySelector('.notice') &&
+            card.querySelector('.completion-key-icon[aria-hidden="true"]') && !card.querySelector('.notice') &&
             sasCard && !card.contains(sasCard) && sasCard.contains(field('sasFingerprint')) &&
-            sasCard.querySelector('.completion-info').textContent === 'i' &&
+            sasCard.querySelector('.completion-code-icon[aria-hidden="true"]') &&
             sasCard.querySelector('h2 .tooltip-trigger').textContent === 'SAS Prüfcode' &&
             completionApp.getComputedStyle(card).backgroundColor !== completionApp.getComputedStyle(sasCard).backgroundColor &&
             completionApp.getComputedStyle(card).textAlign === 'center' &&
@@ -3091,26 +3091,33 @@
                 const bounds = element.getBoundingClientRect();
                 return (bounds.left + bounds.right) / 2;
               };
-              for (const [resultCard, icon, content] of [
-                [card, card.querySelector('.completion-check'), card.querySelector('.completion-content')],
-                [sasCard, sasCard.querySelector('.completion-info'), sasCard.querySelector('.completion-content')],
+              for (const [resultCard, icon, heading, value] of [
+                [card, card.querySelector('.completion-key-icon'), field('completion-success'), field('secretMask')],
+                [sasCard, sasCard.querySelector('.completion-code-icon'), sasCard.querySelector('h2'), field('sasFingerprint')],
               ]) {
                 const bounds = resultCard.getBoundingClientRect();
                 const iconBounds = icon.getBoundingClientRect();
-                const contentBounds = content.getBoundingClientRect();
-                const placement = width <= 480
-                  ? iconBounds.bottom <= contentBounds.top && Math.abs(center(icon) - center(resultCard)) < 1
-                  : iconBounds.right <= contentBounds.left &&
-                    Math.abs((iconBounds.top + iconBounds.bottom) / 2 - (bounds.top + bounds.bottom) / 2) < 1;
+                const headingBounds = heading.getBoundingClientRect();
+                const valueBounds = value.getBoundingClientRect();
                 assert(iconBounds.left >= bounds.left && iconBounds.right <= bounds.right &&
                   iconBounds.top >= bounds.top && iconBounds.bottom <= bounds.bottom &&
-                  placement,
-                  `Completion icon overlaps or escapes its card at ${width}px`);
+                  iconBounds.right <= headingBounds.left && headingBounds.bottom <= valueBounds.top &&
+                  Math.abs((iconBounds.top + iconBounds.bottom) / 2 - (headingBounds.top + headingBounds.bottom) / 2) < 1 &&
+                  Math.abs((iconBounds.left + headingBounds.right) / 2 - center(resultCard)) < 1 &&
+                  Math.abs(center(value) - center(resultCard)) < 1,
+                  `Completion heading or value is misaligned at ${width}px`);
               }
               assert(field('secretMask').checkVisibility() && !field('finalPasswordOut').checkVisibility(),
                 `Completion did not mask the secret at ${width}px`);
               assert(Math.abs(center(field('secretMask')) - center(card)) < 1,
                 `Masked secret is not centered in the card at ${width}px`);
+              const maskBounds = field('secretMask').getBoundingClientRect();
+              const eyeBounds = eye.getBoundingClientRect();
+              assert(width <= 480
+                ? eyeBounds.top >= maskBounds.bottom && Math.abs(center(eye) - center(card)) < 1
+                : eyeBounds.left >= maskBounds.right && eyeBounds.left - maskBounds.right <= 16 &&
+                  Math.abs((eyeBounds.top + eyeBounds.bottom) / 2 - (maskBounds.top + maskBounds.bottom) / 2) < 1,
+              `Visibility control is not aligned with the masked secret at ${width}px`);
               eye.click();
               const output = field('finalPasswordOut');
               assert(output.value.length === 64 && output.checkVisibility() && output.scrollHeight <= output.clientHeight + 1 &&

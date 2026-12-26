@@ -496,33 +496,25 @@
       border-radius: 10px;
       text-align: center;
     }
-    .completion-card, .sas-hint.completion-sas {
-      display: grid;
-      grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
-      align-items: center;
-      gap: 0.5rem;
-    }
+    .sas-hint.completion-sas { display: block; }
     .completion-card {
       border: 1px solid #b7dfb9;
       background: var(--ok-bg);
       color: var(--ok);
     }
-    .completion-check, .completion-info {
-      display: grid;
-      place-items: center;
-      width: 2.5rem;
-      height: 2.5rem;
-      border: 2px solid currentColor;
-      border-radius: 50%;
-      font-size: 1.5rem;
-      font-weight: 700;
-      line-height: 1;
+    .completion-heading {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.55rem;
+      margin-bottom: 0.75rem;
     }
+    .completion-icon { width: 1.5rem; height: 1.5rem; flex-shrink: 0; }
     .completion-content { min-width: 0; }
-    .completion-content h2 { margin: 0 0 0.75rem; font-size: 1rem; }
+    .completion-heading h2 { margin: 0; font-size: 1rem; }
     .completion-secret-row {
       display: grid;
-      grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
+      grid-template-columns: 2.5rem minmax(0, max-content) 2.5rem;
       align-items: center;
       justify-content: center;
       gap: 0.5rem;
@@ -531,7 +523,7 @@
       min-height: calc(4lh + 1rem);
     }
     .completion-secret, .secret-mask { grid-column: 2; grid-row: 1; }
-    .completion-secret { min-width: 0; margin: 0; }
+    .completion-secret { width: 26rem; max-width: 100%; min-width: 0; margin: 0; }
     .completion-secret[hidden], .secret-mask[hidden] { display: none; }
     .completion-secret .field-heading,
     .completion-secret .output-actions { display: none; }
@@ -580,10 +572,6 @@
       transform: translateX(-50%);
     }
     @media (max-width: 480px) {
-      .completion-card, .sas-hint.completion-sas {
-        grid-template-columns: minmax(0, 1fr);
-      }
-      .completion-check, .completion-info { justify-self: center; }
       .completion-secret-row {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: minmax(calc(4lh + 1rem), auto) 2.5rem;

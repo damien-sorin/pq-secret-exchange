@@ -274,24 +274,13 @@ function goToStep(stepId, hint) {
   }
   updateStepUI();
   const activeStep = document.querySelector('.step-item.active');
-  focusFirstStepInput({ preventScroll: previousStep !== activeStep.id });
   if (previousStep !== activeStep.id) {
+    activeStep.querySelector('.step-header').focus({ preventScroll: true });
     activeStep.scrollIntoView({
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       block: 'start',
     });
   }
-}
-
-function focusFirstStepInput(options) {
-  const content = document.querySelector('.step-item.active');
-  const fields = content.querySelectorAll(
-    'input:not([type="hidden"]):not([readonly]):not(:disabled), ' +
-    'textarea:not([readonly]):not(:disabled), select:not(:disabled)'
-  );
-  const firstVisibleField = [...fields].find((field) => field.getClientRects().length > 0);
-  if (firstVisibleField) firstVisibleField.focus(options);
-  else if (content.id === 'step-3') getElement('completion-success').focus(options);
 }
 
 /**
@@ -626,7 +615,6 @@ function lockPublicKey() {
   if (appState.completed.has(1)) {
     if (appState.currentStep === 2) {
       updateStepUI();
-      focusFirstStepInput();
     }
     return;
   }
@@ -854,7 +842,6 @@ function lockCiphertext() {
   if (appState.completed.has(3)) {
     if (appState.currentStep === 4) {
       updateStepUI();
-      focusFirstStepInput();
     }
     return;
   }

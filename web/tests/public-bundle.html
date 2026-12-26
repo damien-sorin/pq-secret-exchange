@@ -723,11 +723,35 @@
             assert(hintBox.open && hintMessage.checkVisibility() && short.checkVisibility(),
               'Expanding a notice did not show details alongside its summary');
             const expandedShort = short.getBoundingClientRect();
-            assert(Math.abs(hintBox.querySelector('summary').getBoundingClientRect().height - collapsedHeight) < 0.5 &&
-              ['left', 'top', 'width', 'height'].every((property) =>
-                Math.abs(expandedShort[property] - collapsedShort[property]) < 0.5) &&
+            assert(['left', 'top', 'width'].every((property) =>
+              Math.abs(expandedShort[property] - collapsedShort[property]) < 0.5) &&
               short.textContent === 'Partner-Bundle einfügen.',
-              'Expanding a notice changed its compact summary layout or text');
+              'Expanding a notice changed its summary position or text');
+            for (const kind of ['info', 'error', 'success', 'warning']) {
+              const box = hintBox.cloneNode(true);
+              box.className = `notice ${kind}`;
+              const title = box.querySelector('.notice-short');
+              title.textContent = 'A long summary and an unbreakablewordthatmustnotbeclipped';
+              noticeStack.append(box);
+              try {
+                for (const width of [320, 412]) {
+                  noticeFrame.style.width = `${width}px`;
+                  box.open = false;
+                  assert(title.scrollWidth > title.clientWidth,
+                    `${kind} summary did not truncate while collapsed at ${width}px`);
+                  box.open = true;
+                  const titleStyle = app.getComputedStyle(title);
+                  assert(titleStyle.whiteSpace === 'normal' &&
+                    title.scrollWidth <= title.clientWidth &&
+                    title.getBoundingClientRect().height > parseFloat(titleStyle.lineHeight) * 1.5 &&
+                    app.document.documentElement.scrollWidth <= app.document.documentElement.clientWidth,
+                    `${kind} expanded summary is not completely visible at ${width}px`);
+                }
+              } finally {
+                box.remove();
+              }
+            }
+            noticeFrame.style.width = '320px';
             assertShortTextAlignment();
             hintMessage.click();
             assert(!hintBox.open, 'Clicking the long text did not collapse its box');
@@ -960,7 +984,7 @@
             step.setAttribute('data-expanded', 'true');
             primary.hidden = false;
             try {
-              for (const width of [320, 375, 480, 481, 600, 1000]) {
+              for (const width of [320, 375, 412, 480, 481, 600, 1000]) {
                 footerFrame.style.width = `${width}px`;
                 const bounds = row.getBoundingClientRect();
                 const primaryBounds = primary.getBoundingClientRect();
@@ -981,7 +1005,8 @@
                   assert(activity.checkVisibility() && label.right < pulse.left &&
                     Math.abs(activity.getBoundingClientRect().right - heading.right) < 1 && text.right < label.left &&
                     Math.abs(activity.getBoundingClientRect().top - text.top) < 3 &&
-                    text.height <= parseFloat(app.getComputedStyle(statusText).lineHeight) + 1 &&
+                    statusText.scrollWidth <= statusText.clientWidth &&
+                    statusText.scrollHeight <= statusText.clientHeight + 1 &&
                     statusText.title === statusText.textContent &&
                     app.document.documentElement.scrollWidth <= app.document.documentElement.clientWidth,
                     `Event label and pulse are not right-aligned beside the status at ${width}px`);
@@ -992,6 +1017,34 @@
               if (expanded === null) step.removeAttribute('data-expanded');
               else step.setAttribute('data-expanded', expanded);
             }
+          }
+          const mobileSteps = [0, 1, 2].map((id) => app.document.getElementById(`step-${id}`));
+          const mobileExpanded = mobileSteps.map((step) => step.getAttribute('data-expanded'));
+          const mobileStatuses = mobileSteps.map((step) => step.querySelector('.step-status'));
+          const mobileOpen = mobileStatuses.map((status) => status.open);
+          try {
+            mobileSteps.forEach((step) => step.setAttribute('data-expanded', 'true'));
+            mobileStatuses.forEach((status) => { status.open = true; });
+            for (const lang of ['de', 'en']) {
+              app.setLanguage(lang);
+              for (const width of [320, 412]) {
+                footerFrame.style.width = `${width}px`;
+                const labels = mobileSteps.flatMap((step) =>
+                  [...step.querySelectorAll('.field-label-text')].filter((label) => label.checkVisibility()));
+                const statuses = mobileSteps.slice(1).map((step) => step.querySelector('.status-text'));
+                assert(labels.length > 0 && [...labels, ...statuses].every((text) =>
+                  text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight + 1) &&
+                  app.document.documentElement.scrollWidth <= app.document.documentElement.clientWidth,
+                  `Labels or generation text were clipped in ${lang} at ${width}px`);
+              }
+            }
+          } finally {
+            app.setLanguage('de');
+            mobileStatuses.forEach((status, index) => { status.open = mobileOpen[index]; });
+            mobileSteps.forEach((step, index) => {
+              if (mobileExpanded[index] === null) step.removeAttribute('data-expanded');
+              else step.setAttribute('data-expanded', mobileExpanded[index]);
+            });
           }
           const statusStep = app.document.getElementById('step-1');
           const status = statusStep.querySelector('.step-status');
@@ -1077,7 +1130,7 @@
               return heading.querySelector('label').htmlFor === control.querySelector('textarea').id &&
                 label.title === (control.querySelector('textarea').id === 'secretPreview'
                   ? previewTooltip.textContent : labelText.textContent) &&
-                app.getComputedStyle(labelText).whiteSpace === 'nowrap' &&
+                app.getComputedStyle(labelText).whiteSpace === (app.innerWidth <= 480 ? 'normal' : 'nowrap') &&
                 app.getComputedStyle(labelText).textOverflow === 'ellipsis' &&
                 heading.querySelector('.field-description').textContent &&
                 app.getComputedStyle(heading).display === 'grid' &&
@@ -1775,15 +1828,15 @@
           app.eval('appState.secrets').sasDigest = null;
           app.clearSASFingerprint();
           app.goToStep(3, 'hintWaitKey');
-          assert(app.document.activeElement.id === 'peerPublicBundleIn',
-            'Step 3 did not focus the editable bundle input');
+          assert(app.document.activeElement === app.document.querySelector('#step-1 .step-header'),
+            'The new step did not focus its heading instead of an input');
           assert(scrolls.at(-1).id === 'step-1' && scrolls.at(-1).options.block === 'start' &&
             scrolls.at(-1).options.behavior ===
               (app.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'),
             'Activating a step did not scroll it into view');
           app.goToStep(5, 'hintWaitCiphertext');
-          assert(app.document.activeElement.id === 'peerCiphertextIn',
-            'Step 5 did not focus the encrypted partial secret input');
+          assert(app.document.activeElement === app.document.querySelector('#step-2 .step-header'),
+            'The partial-secret step did not focus its heading instead of an input');
           const alphabet = app.document.getElementById('alphabetSelect');
           alphabet.dispatchEvent(new app.Event('change', { bubbles: true }));
           assert(!app.document.getElementById('copyMappingButton') &&
@@ -1799,16 +1852,17 @@
           } finally {
             app.document.removeEventListener('focusin', recordFocus);
           }
-          assert(app.document.activeElement.id === 'peerPublicBundleIn' &&
-            focused.join(',') === 'peerPublicBundleIn' &&
-            scrolls.at(-1).id === 'step-1', 'Reset did not focus and scroll to its target step');
+          assert(app.document.activeElement === app.document.querySelector('#step-1 .step-header') &&
+            focused.length === 1 && scrolls.at(-1).id === 'step-1',
+            'Reset did not focus and scroll to its target step heading');
           app.goToStep(5, 'hintWaitCiphertext');
           peerInput.readOnly = true;
+          const previousFocus = app.document.activeElement;
           app.goToStep(3, 'hintWaitKey');
-          assert(app.document.activeElement !== peerInput, 'Read-only input was focused');
+          assert(app.document.activeElement === previousFocus, 'An internal transition moved focus');
           app.resetFromStep(1);
-          assert(app.document.activeElement === peerInput,
-            'The directly available partner input was not focused');
+          assert(app.document.activeElement === app.document.querySelector('#step-1 .step-header'),
+            'Reset did not focus the new step heading');
         } finally {
           app.Element.prototype.scrollIntoView = originalScrollIntoView;
           frame.hidden = true;
@@ -3076,10 +3130,10 @@
             completionApp.getComputedStyle(secretControl.querySelector('.output-actions')).display === 'none' &&
             field('sasSection').closest('.notice').hidden &&
             field('sasSection').closest('[data-notice-group]').hidden &&
-            completionApp.document.activeElement === field('completion-success') &&
+            completionApp.document.activeElement === resultStep.querySelector('.step-header') &&
             secretControl.hidden && !field('secretMask').hidden && !eye.matches(':disabled') &&
             eye.getAttribute('aria-pressed') === 'false' && eye.getAttribute('aria-label') === completionApp.t('revealSecret'),
-            'Completion did not focus a minimalist success card with a masked secret');
+            'Completion did not focus its heading or show a minimalist card with a masked secret');
           const originalSecret = field('finalPasswordOut').value;
           eye.click();
           assert(!secretControl.hidden && field('secretMask').hidden &&

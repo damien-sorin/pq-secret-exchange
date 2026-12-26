@@ -272,6 +272,11 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .notice[open] .notice-short {
+      overflow: visible;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
     .notice-body {
       margin: 0 0.6rem;
       padding: 0.5rem 0 0.6rem;
@@ -428,11 +433,10 @@
       width: calc(100% - 1rem);
       vertical-align: top;
     }
-    .generation-heading .status-reserve { min-width: 0; overflow: hidden; white-space: nowrap; }
+    .generation-heading .status-reserve { min-width: 0; }
     .generation-heading .status-reserve > span {
       min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      overflow-wrap: anywhere;
     }
     .generation-activity {
       display: flex;
@@ -699,6 +703,11 @@
       .field-heading {
         grid-template-columns: minmax(0, 1fr);
         gap: 0.2rem;
+      }
+      .field-label-text {
+        overflow: visible;
+        white-space: normal;
+        overflow-wrap: anywhere;
       }
     }
     @supports not (field-sizing: content) {

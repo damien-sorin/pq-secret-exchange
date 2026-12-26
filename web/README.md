@@ -129,8 +129,10 @@ be copied.
 Messages appear as individual boxes ordered by success, error, notice, and warning.
 Field severity remains error, warning, notice, success: a success box never
 overrides an input error or an identical-data warning.
-Click a box or use its keyboard-focusable heading to show or hide full details
-below the unchanged brief summary.
+Click a box or use its keyboard-focusable heading to show or hide full details.
+An expanded box also shows its complete summary when it was truncated.
+When changing steps, focus moves to the new step heading rather than opening a
+mobile keyboard; transitions within the same step do not move focus.
 
 The character-count default and upper limit are calculated from the 32-byte
 derived secret and the selected alphabet: ASCII94 and Base85 use 40, Base62

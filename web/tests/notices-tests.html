@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Notice integration tests</title>
-  <link rel="stylesheet" href="../styles.css?v=4.30">
+  <link rel="stylesheet" href="../styles.css?v=4.42">
   <link rel="stylesheet" href="notices-tests.css">
 </head>
 <body>
   <h1>Notice integration tests</h1>
   <p>Triggers registered messages in the real application through input, exchange,
-    reset, and copy/share handlers. Cryptographic and browser failures are injected
+    reset, clipboard, and sharing handlers. Cryptographic and browser failures are injected
     where needed. Messages are never inserted directly by the tests.</p>
   <p>Run this page both over HTTPS or localhost and through a local
     <code>file://</code> URL. Each run explicitly lists cases requiring the other
@@ -22,8 +22,8 @@
   <pre id="result" aria-live="polite">Running notice integration tests...</pre>
   <ol id="cases"></ol>
   <iframe id="application" title="Application under test"></iframe>
-  <script src="../translations.js?v=4.39"></script>
-  <script src="../notices.js?v=1.3"></script>
+  <script src="../translations.js?v=4.58"></script>
+  <script src="../notices.js?v=1.15"></script>
   <script src="notices-tests.js"></script>
 </body>
 </html>

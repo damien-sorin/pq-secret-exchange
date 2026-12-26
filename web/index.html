@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="appTitle">PQ-KEM Schlüsselaustausch</title>
-  <link rel="stylesheet" href="styles.css?v=4.30">
+  <link rel="stylesheet" href="styles.css?v=4.42">
 </head>
 <body>
   <header>
@@ -40,11 +40,17 @@
           <input type="number" id="maxLength" min="1" step="1" oninput="updateCharacterCount()" onchange="updateCharacterCount()">
         </div>
         </fieldset>
-        <section data-control="preview" data-field-id="secretPreview" data-label="previewSecret" data-length-kind="secret" data-rows="1"></section>
+        <details class="step-status">
+          <summary><span class="status-text" id="previewStatus" aria-live="polite">Generiere fortlaufend Geheimnis-Vorschau</span></summary>
+          <div class="step-status-details">
+            <section data-control="preview" data-field-id="secretPreview" data-label="previewSecret" data-length-kind="secret" data-rows="1"></section>
+          </div>
+        </details>
         <div class="notice-stack">
           <div id="options-hint" data-notice="error" hidden></div>
           <div id="options-copy-hint" data-notice="error" hidden></div>
           <div id="options-share-hint" data-notice="error" hidden></div>
+          <div id="options-transfer-hint" data-notice="info" data-i18n="hintCopyOptions" hidden></div>
           <div id="localLinkNotice" data-notice="warning" data-i18n="localLinkNotice" hidden></div>
         </div>
         <div class="btn-row step-actions">
@@ -60,7 +66,7 @@
       <button type="button" class="step-header options-toggle" aria-expanded="false" aria-controls="exchange-content" onclick="toggleStepExpand('step-1')">
         <span class="step-header-content">
           <span class="step-number">2</span>
-          <span class="step-title" data-i18n="step1Title">2. Schlüsselaustausch vorbereiten</span>
+          <span class="step-title" data-i18n="step1Title">Schlüsselaustausch vorbereiten</span>
         </span>
         <span class="step-toggle" aria-hidden="true">▼</span>
       </button>
@@ -77,18 +83,16 @@
           <p data-i18n="step1Send">Das Public Bundle enthält nur öffentliche Daten. Die geheimen Schlüssel bleiben bei dir.</p>
         </div>
         <details class="step-status">
-          <summary><span class="status-text" id="keyStatus" aria-live="polite">Generiere fortlaufend Public Keys und Nonce...</span></summary>
+          <summary><span class="generation-heading"><span class="status-reserve"><span class="status-text" id="keyStatus" aria-live="polite">Generiere fortlaufend Public Keys und Nonce</span><span class="status-size" data-i18n="keyGenerating" aria-hidden="true">Generiere fortlaufend Public Keys und Nonce</span></span><span class="generation-activity" data-i18n-title="generationActivityDescription"><span data-generation-count></span><span class="capture-signal" aria-hidden="true"></span></span></span></summary>
           <div class="step-status-details">
             <section data-control="output" data-field-id="myPublicKeyPQOut" data-label="pqcPublicKey" data-meta-text="ML-KEM-1024 · Base64" data-length-kind="base64" data-rows="3" data-copy="fixed"></section>
             <section data-control="output" data-field-id="myPublicKeyXOut" data-label="classicalPublicKey" data-meta-text="X25519 · Base64" data-length-kind="base64" data-rows="1" data-copy="fixed"></section>
             <section data-control="output" data-field-id="myNonceOut" data-label-text="Nonce" data-meta="nonceDescription" data-length-kind="base64" data-rows="1" data-copy="fixed"></section>
+            <hr class="status-divider">
+            <section id="publicBundleDraft" data-control="output" data-field-id="myPublicBundleOut" data-label="publicBundle" data-meta="bundleDescription" data-length-kind="base64" data-rows="3" data-copy="conditional" data-copy-id="copyPublicBundleButton" data-copy-target="publicBundleCopyAction"></section>
           </div>
         </details>
 
-        <section id="publicBundleDraft" data-control="output" data-field-id="myPublicBundleOut" data-label="publicBundle" data-meta="bundleDescription" data-length-kind="base64" data-rows="3" data-copy="conditional" data-copy-id="copyPublicBundleButton">
-          <button type="button" class="btn" id="lockPublicKeyButton" data-output-lock data-i18n="lockAndContinue" data-i18n-title="lockAndContinueFull" data-i18n-aria-label="lockAndContinueFull" title="Fixieren und weiter" aria-label="Fixieren und weiter" onclick="lockPublicKey()">Fixieren</button>
-          <button type="button" class="btn ghost" id="sharePublicBundleButton" data-output-share data-i18n="share" onclick="sharePublicBundle()" hidden disabled>Teilen</button>
-        </section>
         </fieldset>
         <fieldset class="step-controls explanation-only" id="step2-content" data-phase="2" disabled>
         <div class="step-explanation" hidden>
@@ -104,26 +108,30 @@
           <div id="step2-hint-box" data-notice="error" hidden></div>
           <div id="step3-hint-box" data-notice="error" hidden></div>
           <div id="public-bundle-share-hint" data-notice="error" hidden></div>
+          <div id="peer-bundle-paste-hint" data-notice="error" hidden></div>
+          <div id="peer-bundle-identical-warning" data-notice="warning" data-i18n="identicalPublicBundles" hidden></div>
           <div id="step1-info" data-notice="info" hidden></div>
           <div id="step2-info" data-notice="info" hidden></div>
           <div id="step3-info" data-notice="info" hidden></div>
         </div>
         <fieldset class="step-controls" data-phase="1" disabled>
           <div class="btn-row step-actions">
-            <button type="button" class="btn ghost" id="generateSecretButton" data-i18n="generateSecret" onclick="generateSecret()" disabled>Weiter</button>
+            <button type="button" class="btn" id="generateSecretButton" data-i18n="generateSecret" onclick="generateSecret()" disabled>Weiter</button>
             <span data-reset-control="step" data-from="1"></span>
-            <span data-reset-control="all" data-from="1"></span>
+            <span id="publicBundleCopyAction"></span>
+            <button type="button" class="btn ghost" id="sharePublicBundleButton" data-i18n="share" onclick="sharePublicBundle()" hidden disabled>Teilen</button>
+            <button type="button" class="btn ghost" id="pastePeerBundleButton" data-i18n="pasteClipboard" data-i18n-title="pasteClipboardDescription" onclick="pastePeerInput('peerPublicBundleIn')" disabled>Einfügen</button>
           </div>
         </fieldset>
       </div>
     </div>
 
-    <!-- Step 3: Exchange encrypted partial secrets and calculate the shared secret -->
+    <!-- Step 3: Exchange encrypted partial secrets -->
     <div class="step-item" id="step-2">
       <button type="button" class="step-header options-toggle" aria-expanded="false" aria-controls="secret-content" onclick="toggleStepExpand('step-2')">
         <span class="step-header-content">
           <span class="step-number">3</span>
-          <span class="step-title" data-i18n="step3Title">3. Gemeinsames Geheimnis erzeugen</span>
+          <span class="step-title" data-i18n="step3Title">Teilgeheimnisse austauschen</span>
         </span>
         <span class="step-toggle" aria-hidden="true">▼</span>
       </button>
@@ -138,10 +146,12 @@
             <li data-i18n="step3Item3">Zusätzlich wird ein gemeinsamer X25519-Anteil berechnet.</li>
           </ul>
         </div>
-        <h2 class="label-row actions-heading" data-i18n="prepareCiphertext">Teilgeheimnis fixieren</h2>
-        <section id="ciphertextDraft" data-control="output" data-field-id="myCiphertextOut" data-label="yourCiphertext" data-meta-text="ML-KEM-1024 · Base64" data-length-kind="base64" data-rows="3" data-copy="conditional" data-copy-id="copyCiphertextButton">
-          <button type="button" class="btn" id="lockCiphertextButton" data-output-lock data-i18n="lockAndContinue" data-i18n-title="lockAndContinueFull" data-i18n-aria-label="lockAndContinueFull" title="Fixieren und weiter" aria-label="Fixieren und weiter" onclick="lockCiphertext()" disabled>Fixieren</button>
-        </section>
+        <details class="step-status">
+          <summary><span class="generation-heading"><span class="status-reserve"><span class="status-text" id="ciphertextStatus" aria-live="polite">Generiere fortlaufend Teilgeheimnisse</span><span class="status-size" data-i18n="ciphertextGenerating" aria-hidden="true">Generiere fortlaufend Teilgeheimnisse</span></span><span class="generation-activity" data-i18n-title="generationActivityDescription"><span data-generation-count></span><span class="capture-signal" aria-hidden="true"></span></span></span></summary>
+          <div class="step-status-details">
+            <section id="ciphertextDraft" data-control="output" data-field-id="myCiphertextOut" data-label="yourCiphertext" data-meta-text="ML-KEM-1024 · Base64" data-length-kind="base64" data-rows="3" data-copy="conditional" data-copy-id="copyCiphertextButton" data-copy-target="ciphertextCopyAction"></section>
+          </div>
+        </details>
         </fieldset>
         <fieldset class="step-controls explanation-only" id="step4-content" data-phase="4" disabled>
         <div class="step-explanation" hidden>
@@ -164,32 +174,71 @@
 
         <section data-control="input" data-field-id="peerCiphertextIn" data-label="peerCiphertext" data-meta-text="ML-KEM-1024 · Base64" data-length-kind="base64" data-rows="3" data-error="step5-hint-box" data-input-action="processPeerCiphertext"></section>
         </fieldset>
-        <fieldset class="step-controls" id="step5-content" data-phase="5" disabled>
-        <section data-control="output" data-field-id="finalPasswordOut" data-label="yourPassword" data-length-kind="secret" data-rows="1" data-copy="always" data-copy-label="copyPassword" data-secret></section>
-        </fieldset>
         <div class="notice-stack">
           <div id="ciphertext-hint-box" data-notice="error" hidden></div>
+          <div id="ciphertext-share-hint" data-notice="error" hidden></div>
+          <div id="peer-ciphertext-paste-hint" data-notice="error" hidden></div>
+          <div id="peer-ciphertext-identical-warning" data-notice="warning" data-i18n="identicalCiphertexts" hidden></div>
           <div id="step4-hint-box" data-notice="error" hidden></div>
           <div id="step5-hint-box" data-notice="error" hidden></div>
           <div id="step4-info" data-notice="info" hidden></div>
           <div id="step5-info" data-notice="info" hidden></div>
-          <div id="sasSection" data-notice="info" data-notice-key="sasNotice" hidden>
-            <div class="sas-hint">
-              <span class="sas-label"><span class="tooltip"><button type="button" class="tooltip-trigger" aria-describedby="sas-tooltip">SAS</button><span class="tooltip-content" id="sas-tooltip" role="tooltip" data-i18n="sasDescription">SAS (Short Authentication String) ist ein kurzer Prüfcode aus Kleinbuchstaben. Vergleicht ihn über einen unabhängigen, vertrauenswürdigen Kanal. Bei Abweichung den Austausch nicht verwenden.</span></span> <span data-i18n="sasTitle">Fingerprint:</span></span>
-              <strong class="sas" id="sasFingerprint">____-____</strong>
-            </div>
-            <p data-i18n="sasNotice"></p>
-          </div>
         </div>
         <fieldset class="step-controls" data-phase="3" disabled>
           <div class="btn-row step-actions">
-            <button type="button" class="btn" id="computeSharedSecretButton" data-i18n="retrySharedSecret" onclick="computeSharedSecret()" hidden disabled>Berechnung wiederholen</button>
+            <button type="button" class="btn" id="computeSharedSecretButton" data-i18n="showSecret" onclick="showSharedSecret()" hidden disabled>Weiter</button>
             <span data-reset-control="step" data-from="3" data-reset-handler="ciphertext"></span>
-            <span data-reset-control="all" data-from="1"></span>
+            <span id="ciphertextCopyAction"></span>
+            <button type="button" class="btn ghost" id="shareCiphertextButton" data-i18n="share" onclick="shareCiphertext()" hidden disabled>Teilen</button>
+            <button type="button" class="btn ghost" id="pastePeerCiphertextButton" data-i18n="pasteClipboard" data-i18n-title="pasteClipboardDescription" onclick="pastePeerInput('peerCiphertextIn')" disabled>Einfügen</button>
           </div>
         </fieldset>
       </div>
     </div>
+    <section class="step-item completion-step" id="step-3" aria-labelledby="completion-title">
+      <button type="button" class="step-header options-toggle" aria-expanded="false" aria-controls="completion-content" onclick="toggleStepExpand('step-3')">
+        <span class="step-header-content">
+          <span class="step-number">4</span>
+          <span class="step-title" id="completion-title" data-i18n="completionTitle">Abschluss</span>
+        </span>
+        <span class="step-toggle" aria-hidden="true">▼</span>
+      </button>
+      <div class="step-content" id="completion-content">
+        <fieldset class="step-controls" id="step5-content" data-phase="5" disabled hidden>
+          <div class="completion-card">
+            <span class="completion-check" aria-hidden="true">✓</span>
+            <div class="completion-content">
+              <h2 id="completion-success" role="status" tabindex="-1" data-i18n="completionSuccess">Gemeinsames Geheimnis bereit</h2>
+              <div class="completion-secret-row">
+                <span class="secret-mask" id="secretMask" aria-hidden="true">********</span>
+                <section class="completion-secret" data-control="output" data-field-id="finalPasswordOut" data-label="yourPassword" data-length-kind="secret" data-rows="1" data-copy="always" data-copy-label="copyPassword" data-copy-id="copyPasswordButton" data-copy-target="passwordCopyAction" data-secret hidden></section>
+                <button type="button" class="secret-visibility" id="toggleSecretButton" aria-controls="finalPasswordOut" aria-pressed="false" data-i18n-aria-label="revealSecret" data-i18n-title="revealSecret" onclick="toggleSecretVisibility()" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="m3 3 18 18"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="sas-hint completion-sas">
+            <span class="completion-info" aria-hidden="true">i</span>
+            <div class="completion-content">
+              <h2><span class="tooltip"><button type="button" class="tooltip-trigger" aria-describedby="sas-tooltip" data-i18n="completionSasTitle">SAS Prüfcode</button><span class="tooltip-content" id="sas-tooltip" role="tooltip" data-i18n="sasDescription">SAS ist ein kurzer Prüfcode. Vergleicht ihn über einen unabhängigen, vertrauenswürdigen Kanal.</span></span></h2>
+              <strong class="sas" id="sasFingerprint">____-____</strong>
+            </div>
+          </div>
+        </fieldset>
+        <div class="notice-stack">
+          <div id="sas-share-hint" data-notice="error" hidden></div>
+          <div id="sasSection" data-notice="info" data-notice-key="sasNotice" data-explanation hidden><p data-i18n="sasNotice"></p></div>
+        </div>
+        <fieldset class="step-controls" data-phase="5" disabled>
+          <div class="btn-row step-actions">
+            <span id="passwordCopyAction"></span>
+            <button type="button" class="btn ghost copy-feedback" id="copySASButton" onclick="copySAS(this)" disabled><span data-i18n="copySAS">Prüfcode kopieren</span><span class="copy-confirmation" data-i18n="copied">Kopiert ✓</span></button>
+            <button type="button" class="btn ghost" id="shareSASButton" data-i18n="shareSAS" onclick="shareSAS()" hidden disabled>Prüfcode teilen</button>
+          </div>
+        </fieldset>
+      </div>
+    </section>
   </div>
 
   <section class="step-explanation" id="sharingExplanation" hidden>
@@ -257,9 +306,9 @@
   <script src="libs/ml-kem.js?v=1.0"></script>
   <script src="libs/hybrid-secret.js?v=1.1"></script>
   <script src="libs/crypto-api.js?v=1.1"></script>
-  <script src="translations.js?v=4.39"></script>
-  <script src="notices.js?v=1.3"></script>
-  <script src="controls.js?v=1.10"></script>
-  <script src="app.js?v=4.44"></script>
+  <script src="translations.js?v=4.58"></script>
+  <script src="notices.js?v=1.15"></script>
+  <script src="controls.js?v=1.13"></script>
+  <script src="app.js?v=4.63"></script>
 </body>
 </html>

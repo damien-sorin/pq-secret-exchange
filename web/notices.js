@@ -1,33 +1,50 @@
-const NOTICE_ORDER = ['error', 'warning', 'info'];
+const NOTICE_ORDER = ['success', 'error', 'info', 'warning'];
+const NOTICE_FIELD_PRIORITY = ['error', 'warning', 'info', 'success'];
 const NOTICE_STEPS = [
   { id: 'step-0', title: 'exchangeOptions' },
   { id: 'step-1', title: 'step1Title' },
   { id: 'step-2', title: 'step3Title' },
+  { id: 'step-3', title: 'completionTitle' },
 ];
+const STEP_SUCCESS_NOTICES = {
+  'step-0': [['optionsLinkCopied', 'optionsLinkShared']],
+  'step-1': [['ownBundleFixed'], ['peerBundleFormatValid']],
+  'step-2': [['ownCiphertextFixed', 'ownCiphertextCopied', 'ownCiphertextShared'], ['peerCiphertextFormatValid']],
+};
 const NOTICE_DEFINITIONS = {
   invalidFormatOptions: { kind: 'error', steps: ['step-0'] },
   invalidOptionsLink: { kind: 'error', steps: ['step-0'] },
   previewFailed: { kind: 'error', steps: ['step-0'] },
-  clipboardFailed: { kind: 'error', steps: ['step-0', 'step-1', 'step-2'] },
+  clipboardFailed: { kind: 'error', steps: ['step-0', 'step-1', 'step-2', 'step-3'] },
+  clipboardReadFailed: {
+    kind: 'error', steps: ['step-1', 'step-2'],
+    sampleParams: { reason: 'NotAllowedError: Clipboard access was denied.' },
+  },
   optionsChanged: { kind: 'error', steps: ['step-0'] },
   sharingFailed: {
-    kind: 'error', steps: ['step-0', 'step-1'],
+    kind: 'error', steps: ['step-0', 'step-1', 'step-2', 'step-3'],
     sampleParams: { reason: 'InvalidStateError: A previous share is still pending.' },
   },
   localLinkNotice: { kind: 'warning', steps: ['step-0'] },
+  hintShareOptions: { kind: 'info', steps: ['step-0'] },
+  hintCopyOptions: { kind: 'info', steps: ['step-0'] },
+  optionsLinkCopied: { kind: 'success', steps: ['step-0'] },
+  optionsLinkShared: { kind: 'success', steps: ['step-0'] },
   keyNotReady: { kind: 'error', steps: ['step-1'] },
   peerKeyRequired: { kind: 'error', steps: ['step-1'] },
   invalidBundleFormat: { kind: 'error', steps: ['step-1'] },
   ciphertextGenerationError: { kind: 'error', steps: ['step-1', 'step-2'] },
-  copyEmpty: { kind: 'error', steps: ['step-1', 'step-2'] },
+  copyEmpty: { kind: 'error', steps: ['step-1', 'step-2', 'step-3'] },
   noticeUnexpected: {
     kind: 'error', steps: ['step-1', 'step-2'],
     sampleParams: { message: 'Testfehler / Test failure: Example technical diagnostic message.' },
   },
   hintWaitKey: { kind: 'info', steps: ['step-1'] },
-  hintSendBundle: { kind: 'info', steps: ['step-1'] },
   hintSendBundleValidated: { kind: 'info', steps: ['step-1'] },
-  peerBundleFormatValid: { kind: 'info', steps: ['step-1'] },
+  hintShareBundle: { kind: 'info', steps: ['step-1'] },
+  ownBundleFixed: { kind: 'success', steps: ['step-1'] },
+  peerBundleFormatValid: { kind: 'success', steps: ['step-1'] },
+  identicalPublicBundles: { kind: 'warning', steps: ['step-1'] },
   ciphertextNotReady: { kind: 'error', steps: ['step-2'] },
   peerCiphertextRequired: { kind: 'error', steps: ['step-2'] },
   invalidCiphertextFormat: { kind: 'error', steps: ['step-2'] },
@@ -36,8 +53,14 @@ const NOTICE_DEFINITIONS = {
   },
   hintWaitCiphertext: { kind: 'info', steps: ['step-2'] },
   hintSendCiphertext: { kind: 'info', steps: ['step-2'] },
-  peerCiphertextFormatValid: { kind: 'info', steps: ['step-2'] },
-  sasNotice: { kind: 'info', steps: ['step-2'] },
+  hintShareCiphertext: { kind: 'info', steps: ['step-2'] },
+  ownCiphertextFixed: { kind: 'success', steps: ['step-2'] },
+  ownCiphertextCopied: { kind: 'success', steps: ['step-2'] },
+  ownCiphertextShared: { kind: 'success', steps: ['step-2'] },
+  peerCiphertextFormatValid: { kind: 'success', steps: ['step-2'] },
+  identicalCiphertexts: { kind: 'warning', steps: ['step-2'] },
+  sasNotice: { kind: 'info', steps: ['step-3'] },
+  sasNotReady: { kind: 'error', steps: ['step-3'] },
 };
 const noticeParameters = new WeakMap();
 
@@ -141,8 +164,9 @@ function refreshNotices() {
     const messages = [...group.querySelectorAll('[data-notice]')];
     messages.forEach((message) => {
       const box = message.closest('.notice');
-      box.hidden = message.hidden;
-      if (message.hidden) box.open = false;
+      box.hidden = message.hidden ||
+        (message.hasAttribute('data-explanation') && !document.getElementById('show-explanations')?.checked);
+      if (box.hidden) box.open = false;
       const kind = message.dataset.notice;
       const heading = box.querySelector('.notice-heading');
       const title = t(`notice${kind[0].toUpperCase()}${kind.slice(1)}One`);
@@ -153,11 +177,14 @@ function refreshNotices() {
       const short = box.querySelector('.notice-short');
       if (short.textContent !== shortText) short.textContent = shortText;
     });
-    const count = messages.filter((message) => !message.hidden).length;
+    const count = messages.filter((message) => !message.closest('.notice').hidden).length;
     const hidden = count === 0;
     if (group.hidden !== hidden) group.hidden = hidden;
   });
   document.querySelectorAll('.step-item').forEach((step) => {
+    const succeeded = STEP_SUCCESS_NOTICES[step.id]?.every((alternatives) =>
+      alternatives.some((key) => step.querySelector(`[data-notice-key="${key}"]:not([hidden])`)));
+    step.classList.toggle('completed', step.dataset.phaseCompleted === 'true' || !!succeeded);
     step.classList.toggle('has-error', !!step.querySelector('[data-notice-group="error"]:not([hidden])'));
   });
 
@@ -166,7 +193,7 @@ function refreshNotices() {
   document.querySelectorAll('input[id], textarea[id], select[id]').forEach((field) => {
     const related = notices.filter((notice) => !notice.hidden &&
       (notice.dataset.noticeFields || '').split(' ').includes(field.id));
-    const level = NOTICE_ORDER.find((kind) => related.some((notice) => notice.dataset.notice === kind));
+    const level = NOTICE_FIELD_PRIORITY.find((kind) => related.some((notice) => notice.dataset.notice === kind));
     if (level && field.dataset.noticeLevel !== level) field.dataset.noticeLevel = level;
     else if (!level) delete field.dataset.noticeLevel;
     if (level === 'error') {

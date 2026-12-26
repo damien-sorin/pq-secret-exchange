@@ -1,6 +1,11 @@
 const NOTICE_TEST_CONTEXTS = {
   localLinkNotice: 'file:',
   sharingFailed: 'web',
+  hintShareBundle: 'web',
+  hintShareCiphertext: 'web',
+  ownCiphertextShared: 'web',
+  hintShareOptions: 'web',
+  optionsLinkShared: 'web',
 };
 const NOTICE_TEST_DIAGNOSTIC = 'Notice test: cryptographic operation failed.';
 
@@ -54,6 +59,7 @@ function createNoticeTestContext(app) {
     await prepareCiphertext();
     input('peerCiphertextIn', field('myCiphertextOut').value);
     await waitForNoticeTest(() => !!field('finalPasswordOut').value, 'shared secret calculation');
+    field('computeSharedSecretButton').click();
   };
   return {
     app, field, patch, fail, input, start, startWithoutKeys,
@@ -63,6 +69,25 @@ function createNoticeTestContext(app) {
 }
 
 const NOTICE_TEST_SCENARIOS = {
+  hintCopyOptions: async ({ app, patch }) => {
+    patch(app.navigator, 'share', undefined);
+    app.updateOptionsShareUI();
+  },
+  hintShareOptions: async ({ app, patch }) => {
+    patch(app.navigator, 'canShare', () => true);
+    patch(app.navigator, 'share', async () => {});
+    app.updateOptionsShareUI();
+  },
+  optionsLinkCopied: async ({ app, field, patch }) => {
+    patch(app.navigator, 'share', undefined);
+    patch(app.navigator, 'clipboard', { writeText: async () => {} });
+    await app.copyOptionsLink(field('copyOptionsLinkButton'));
+  },
+  optionsLinkShared: async ({ app, patch }) => {
+    patch(app.navigator, 'canShare', () => true);
+    patch(app.navigator, 'share', async () => {});
+    await app.shareOptionsLink();
+  },
   invalidFormatOptions: async ({ input }) => { input('maxLength', '0'); },
   invalidOptionsLink: async () => {},
   previewFailed: async ({ app, patch, fail }) => {
@@ -70,22 +95,32 @@ const NOTICE_TEST_SCENARIOS = {
     app.updateFormatOptions();
   },
   clipboardFailed: async (test, step) => {
-    const { app, field, patch, fail, start, prepareCiphertext } = test;
+    const { app, field, patch, fail, start, prepareCiphertext, finish } = test;
+    patch(app.navigator, 'share', undefined);
+    app.updateOptionsShareUI();
     patch(app.navigator, 'clipboard', { writeText: async () => fail() });
     if (step === 'step-0') {
-      patch(app.navigator, 'share', undefined);
-      app.updateOptionsShareUI();
       field('copyOptionsLinkButton').click();
     }
     else if (step === 'step-1') {
       await start();
-      field('lockPublicKeyButton').click();
       field('copyPublicBundleButton').click();
-    } else {
+    } else if (step === 'step-2') {
       await prepareCiphertext();
-      field('lockCiphertextButton').click();
       field('copyCiphertextButton').click();
+    } else {
+      await finish();
+      field('copyPasswordButton').click();
     }
+  },
+  clipboardReadFailed: async ({ app, field, patch, fail, start, prepareCiphertext }, step) => {
+    patch(app.navigator, 'clipboard', { readText: async () => fail() });
+    if (step === 'step-1') await start();
+    else await prepareCiphertext();
+    const button = field(step === 'step-1' ? 'pastePeerBundleButton' : 'pastePeerCiphertextButton');
+    assertNoticeTest(!button.disabled, 'Paste action remained disabled for an editable partner input');
+    button.click();
+    return { reason: `Error: ${NOTICE_TEST_DIAGNOSTIC}` };
   },
   optionsChanged: async ({ app, field, patch, input }) => {
     patch(app.navigator, 'share', undefined);
@@ -93,16 +128,22 @@ const NOTICE_TEST_SCENARIOS = {
     patch(app.navigator, 'clipboard', { writeText: async () => { input('maxLength', '8'); } });
     field('copyOptionsLinkButton').click();
   },
-  sharingFailed: async ({ app, field, patch, fail, start }, step) => {
+  sharingFailed: async ({ app, field, patch, fail, start, prepareCiphertext, finish }, step) => {
     assertNoticeTest(app.isSecureContext, 'Sharing tests require HTTPS or localhost');
     patch(app.navigator, 'canShare', () => true);
     patch(app.navigator, 'share', async () => fail());
     app.updateOptionsShareUI();
     if (step === 'step-1') {
       await start();
-      field('lockPublicKeyButton').click();
       assertNoticeTest(!field('sharePublicBundleButton').disabled, 'Bundle share action remained disabled');
       field('sharePublicBundleButton').click();
+    } else if (step === 'step-2') {
+      await prepareCiphertext();
+      assertNoticeTest(!field('shareCiphertextButton').disabled, 'Ciphertext share action remained disabled');
+      field('shareCiphertextButton').click();
+    } else if (step === 'step-3') {
+      await finish();
+      field('shareSASButton').click();
     } else {
       assertNoticeTest(!field('shareOptionsLinkButton').disabled, 'Share action remained disabled');
       field('shareOptionsLinkButton').click();
@@ -135,14 +176,18 @@ const NOTICE_TEST_SCENARIOS = {
     }
   },
   copyEmpty: async (test, step) => {
-    const { app, field, startWithoutKeys, prepareCiphertext, failCiphertextRefresh } = test;
+    const { app, field, startWithoutKeys, prepareCiphertext, failCiphertextRefresh, finish } = test;
     if (step === 'step-1') {
       startWithoutKeys();
       await app.copyText('myPublicBundleOut', field('copyPublicBundleButton'));
-    } else {
+    } else if (step === 'step-2') {
       await prepareCiphertext();
       await failCiphertextRefresh();
       await app.copyText('myCiphertextOut', field('copyCiphertextButton'));
+    } else {
+      await finish();
+      app.clearElementById('finalPasswordOut');
+      await app.copyText('finalPasswordOut', field('copyPasswordButton'));
     }
   },
   noticeUnexpected: async (test, step) => {
@@ -159,17 +204,33 @@ const NOTICE_TEST_SCENARIOS = {
     await prepareCiphertext();
     app.resetFromStep(3);
   },
-  hintSendBundle: async ({ field, start }) => {
+  hintSendBundleValidated: async ({ app, patch, start }) => {
+    patch(app.navigator, 'share', undefined);
     await start();
-    field('lockPublicKeyButton').click();
   },
-  hintSendBundleValidated: async ({ field, start, input }) => {
+  hintShareBundle: async ({ app, patch, start }) => {
+    patch(app.navigator, 'share', async () => {});
+    patch(app.navigator, 'canShare', () => true);
     await start();
-    input('peerPublicBundleIn', field('myPublicBundleOut').value);
+  },
+  ownBundleFixed: async ({ app, field, patch, start }) => {
+    patch(app.navigator, 'clipboard', { writeText: async () => {} });
+    await start();
+    await app.copyText('myPublicBundleOut', field('copyPublicBundleButton'));
   },
   peerBundleFormatValid: async ({ field, start, input }) => {
     await start();
     input('peerPublicBundleIn', field('myPublicBundleOut').value);
+  },
+  identicalPublicBundles: async ({ field, start, input }) => {
+    await start();
+    const bundle = field('myPublicBundleOut').value;
+    input('peerPublicBundleIn', `  ${bundle.slice(0, 40)}\n${bundle.slice(40)}  `);
+  },
+  identicalCiphertexts: async ({ field, prepareCiphertext, input }) => {
+    await prepareCiphertext();
+    const ciphertext = field('myCiphertextOut').value;
+    input('peerCiphertextIn', `  ${ciphertext.slice(0, 40)}\n${ciphertext.slice(40)}  `);
   },
   ciphertextNotReady: async ({ app, prepareCiphertext, failCiphertextRefresh }) => {
     await prepareCiphertext();
@@ -194,9 +255,29 @@ const NOTICE_TEST_SCENARIOS = {
     await finish();
     app.resetFromStep(5);
   },
-  hintSendCiphertext: async ({ field, prepareCiphertext }) => {
+  hintSendCiphertext: async ({ app, patch, prepareCiphertext }) => {
+    patch(app.navigator, 'share', undefined);
     await prepareCiphertext();
-    field('lockCiphertextButton').click();
+  },
+  hintShareCiphertext: async ({ app, patch, prepareCiphertext }) => {
+    patch(app.navigator, 'share', async () => {});
+    patch(app.navigator, 'canShare', () => true);
+    await prepareCiphertext();
+  },
+  ownCiphertextFixed: async ({ field, input, prepareCiphertext }) => {
+    await prepareCiphertext();
+    input('peerCiphertextIn', field('myCiphertextOut').value);
+  },
+  ownCiphertextCopied: async ({ app, field, patch, prepareCiphertext }) => {
+    patch(app.navigator, 'clipboard', { writeText: async () => {} });
+    await prepareCiphertext();
+    await app.copyText('myCiphertextOut', field('copyCiphertextButton'));
+  },
+  ownCiphertextShared: async ({ app, patch, prepareCiphertext }) => {
+    patch(app.navigator, 'share', async () => {});
+    patch(app.navigator, 'canShare', () => true);
+    await prepareCiphertext();
+    await app.shareCiphertext();
   },
   peerCiphertextFormatValid: async ({ field, input, prepareCiphertext, failCiphertextRefresh }) => {
     await prepareCiphertext();
@@ -204,10 +285,14 @@ const NOTICE_TEST_SCENARIOS = {
     await failCiphertextRefresh();
     input('peerCiphertextIn', ciphertext);
   },
-  sasNotice: async ({ field, finish }) => {
+  sasNotice: async ({ app, field, finish }) => {
     await finish();
+    app.setExplanationsVisible(true);
     assertNoticeTest(/^[a-z]{4}-[a-z]{4}$/.test(field('sasFingerprint').textContent),
       'Successful exchange did not produce a verification fingerprint');
+  },
+  sasNotReady: async ({ app, field }) => {
+    await app.copySAS(field('copySASButton'));
   },
 };
 

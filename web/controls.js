@@ -59,7 +59,7 @@ function initializeControls(inputActions, selectActions, copyAction, resetAction
       if (control === 'preview') {
         field.addEventListener('copy', (event) => event.preventDefault());
       } else {
-        const { copy, copyId, copyLabel } = container.dataset;
+        const { copy, copyId, copyLabel, copyTarget } = container.dataset;
         if (!['always', 'fixed', 'conditional'].includes(copy)) {
           throw new Error(`Invalid copy configuration: ${fieldId}`);
         }
@@ -69,21 +69,27 @@ function initializeControls(inputActions, selectActions, copyAction, resetAction
         if (copy === 'fixed') button.dataset.copyWhenFixed = '';
         if (copy !== 'always') button.disabled = true;
         const lockButton = container.querySelector(':scope > [data-output-lock]');
-        if (lockButton) {
-          if (!(lockButton instanceof HTMLButtonElement) || copy !== 'conditional') {
+        const shareButton = container.querySelector(':scope > [data-output-share]');
+        if (copyTarget) {
+          const target = document.getElementById(copyTarget);
+          if (!target?.closest('.step-actions') || lockButton || shareButton ||
+              target.closest('.step-item') !== container.closest('.step-item')) {
+            throw new Error(`Invalid output copy target: ${fieldId}`);
+          }
+          target.replaceWith(button);
+        } else if (lockButton || shareButton) {
+          if (lockButton && (!(lockButton instanceof HTMLButtonElement) || copy !== 'conditional')) {
             throw new Error(`Invalid output lock configuration: ${fieldId}`);
+          }
+          if (shareButton && !(shareButton instanceof HTMLButtonElement)) {
+            throw new Error(`Invalid output share configuration: ${fieldId}`);
           }
           const actions = document.createElement('div');
           actions.className = 'btn-row';
           button.replaceWith(actions);
-          actions.append(lockButton, button);
-          const shareButton = container.querySelector(':scope > [data-output-share]');
-          if (shareButton) {
-            if (!(shareButton instanceof HTMLButtonElement)) {
-              throw new Error(`Invalid output share configuration: ${fieldId}`);
-            }
-            actions.append(shareButton);
-          }
+          if (lockButton) actions.append(lockButton);
+          actions.append(button);
+          if (shareButton) actions.append(shareButton);
         }
         button.addEventListener('click', () => copyAction(fieldId, button));
         if (Object.hasOwn(container.dataset, 'secret')) field.classList.add('final-secret-output');
@@ -95,16 +101,16 @@ function initializeControls(inputActions, selectActions, copyAction, resetAction
   const resetTemplate = document.getElementById('reset-control-template');
   document.querySelectorAll('[data-reset-control]').forEach((placeholder) => {
     const { resetControl, from, resetHandler } = placeholder.dataset;
-    if (!['step', 'all'].includes(resetControl) || !/^[1-5]$/.test(from) ||
+    if (resetControl !== 'step' || !/^[1-5]$/.test(from) ||
         (resetHandler && !Object.hasOwn(resetHandlers, resetHandler))) {
       throw new Error('Invalid reset control configuration');
     }
     const button = resetTemplate.content.firstElementChild.cloneNode(true);
-    const key = resetControl === 'step' ? 'resetStep' : 'resetAll';
+    const key = 'resetStep';
     button.dataset.i18n = key;
     button.dataset.i18nTitle = `${key}Description`;
     button.dataset.i18nAriaLabel = `${key}Accessible`;
-    if (resetControl === 'step') button.dataset.resetStep = '';
+    button.dataset.resetStep = '';
     button.addEventListener('click', () => {
       if (resetHandler) resetHandlers[resetHandler]();
       else resetAction(Number(from));

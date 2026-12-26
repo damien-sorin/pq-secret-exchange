@@ -2,7 +2,7 @@ const reviewLabels = {
   de: {
     title: 'Box-Review',
     language: 'Sprache',
-    description: 'Alle Meldungen der drei Anwendungsschritte, jeweils eine Box pro Textvariante. Hier werden auch Meldungen gleichzeitig angezeigt, die sich im echten Ablauf ausschließen.',
+    description: 'Alle Meldungen der vier Anwendungsschritte, jeweils eine Box pro Textvariante. Hier werden auch Meldungen gleichzeitig angezeigt, die sich im echten Ablauf ausschließen.',
     samples: 'Nur Testdaten, keine echten Schlüssel oder Geheimnisse. Der Tooltip der Kopfzeile nennt den Übersetzungsschlüssel.',
     expand: 'Alle Boxen ausklappen',
     collapse: 'Alle Boxen einklappen',
@@ -12,7 +12,7 @@ const reviewLabels = {
   en: {
     title: 'Notice review',
     language: 'Language',
-    description: 'All messages from the three application steps, with one box per text variant. Messages that are mutually exclusive in the real workflow are shown together here.',
+    description: 'All messages from the four application steps, with one box per text variant. Messages that are mutually exclusive in the real workflow are shown together here.',
     samples: 'Test data only, no real keys or secrets. The heading tooltip identifies the translation key.',
     expand: 'Expand all notices',
     collapse: 'Collapse all notices',

@@ -8,17 +8,107 @@ static web server; no application server or Node.js is needed at runtime.
 Use HTTPS for network hosting, or localhost for local development.
 Links with both valid exchange options start the exchange automatically and
 keep those options locked. Incomplete links still require a manual start.
-Configuration links and fixed public bundles can be copied or shared through
-the browser's native share dialog. Unsupported share buttons are hidden.
+Configuration links, fixed public bundles, and encrypted partial secrets can be
+copied or shared through the browser's native share dialog. Unsupported share
+buttons are hidden.
 When explanations are enabled, a final section explains current sharing
 restrictions; no informational notice boxes are shown for these restrictions.
-Copying remains available. In step 2, Lock is the primary action until the local
-bundle is fixed, then Continue becomes primary and generates the partial secret
-once the partner bundle is valid.
-Step 1 keeps Start as primary, followed by Reset and either Share config (when
-supported) or Copy config. A failed configuration share hides Share config and
+Copying is offered when native sharing is unavailable or fails. Continue is the
+primary action in step 2, disabled until the local output is fixed and the
+partner input is valid. Step 2 generates the partial secret when Continue is pressed.
+Step 3 calculates the shared secret in the background as soon as possible, without
+navigating away. Continue remains visible but disabled until calculation succeeds,
+then opens step 4. After a calculation failure, Continue allows retrying it.
+Step 1 places the independently generated secret preview in an expandable
+status box, which reports when the preview is running, stopped, or unavailable.
+Completion uses separate centered cards: a green result card with a short
+success heading and a blue SAS information card. Decorative checkmark and
+information icons sit to the left of their respective card contents, or above
+them on narrow screens. The secret is masked by default; the eye button reveals or hides
+the full output. The secret stays centered independently of the eye button,
+which moves below it on narrow screens. Copy secret always copies the actual result, even while masked.
+New results and resets restore masking. This is visual masking, not encryption.
+The SAS code remains visible in its own card below the result, with comparison guidance
+in its tooltip and under Explanations; successful calculation
+does not authenticate the partner. The footer offers Copy secret and either
+Share verification code or Copy verification code, using the same share-error
+fallback as the exchange steps. Only the displayed SAS is copied or shared, never
+the shared secret along with it. Failures are displayed locally. Earlier steps remain
+expandable; resetting them clears the result and returns to the exchange.
+All advancing actions are in the step footer, not beside data fields. Only the
+current primary action is shown: Start in step 1; Continue in step 2;
+Continue in step 3, enabled after successful calculation or to retry a failure. Advanced steps
+hide their primary actions. Automatic calculation on valid partner input is
+unchanged, and resets restore the corresponding primary action.
+Secondary actions keep their order in the first footer row, with Reset aligned
+right. The visible primary action occupies a full-width row underneath.
+Key-generation status boxes inherit the current step color.
+Steps 2 and 3 keep their own output inside the expandable status box; the public
+bundle follows the three individual key/nonce fields after a horizontal divider.
+A pulse responds to actual random-pool updates from input and periodic browser
+random samples. The event label and pulse sit right-aligned in the status heading
+row, with the label before the pulse. Narrow screens truncate the status text
+with an ellipsis; its full text remains available to screen readers and in a tooltip.
+Each step has its own count of pool events used in its latest
+successful generation. Newly captured events appear in that count only after
+successful regeneration; other steps and collector resets cannot overwrite it.
+Fixing output freezes its count, and clearing that output resets the count.
+The event count is not an entropy estimate or a security target. Generation always
+uses secure browser randomness; there is no required amount of mouse movement.
+Pulses stop when output is fixed, generation fails, or the step is inactive,
+and respect the reduced-motion setting.
+Whenever a different visible step becomes active, the entropy collector resets
+its event count and collected-input indicator, reseeds its pool with fresh secure
+browser randomness, and restarts periodic sampling. Internal phase changes within
+the same step and merely expanding a step do not reset it.
+Steps turn green as soon as all their intended success notices are visible:
+configuration copied or shared; own bundle fixed and partner bundle valid;
+own partial secret fixed and partner partial secret valid; result calculated.
+The partial-secret notice distinguishes a fixed output from one successfully
+copied or shared; cancelling or failing a transfer only fixes the output.
+This visual success does not advance the exchange or enable an unfinished calculation.
+Active errors still take precedence. Enabled primary actions use their step's color;
+disabled and secondary actions retain their existing styling.
+The first three step footers have one secondary Reset action. There are no separate Reset all
+buttons; resetting the key-exchange step still clears its dependent results.
+Step 1 keeps Start as primary, with either Share config (when
+supported) or Copy config and Reset as secondary actions. A matching instruction is replaced with a success
+notice only after copying or sharing completes for the current configuration.
+Successful copying or clicking Share locks the option fields until Reset.
+Resetting step 1 restores the instruction; cancelled, failed,
+or stale operations do not show success. A failed configuration share hides Share config and
 reveals Copy config for the rest of the page session; cancellation is not a
-failure. Bundle copying and sharing in step 2 remain separate actions.
+failure. Steps 2 and 3 use the same Copy/Share alternative in their footers for
+the local public bundle and encrypted partial secret. Both actions become available
+as soon as the corresponding output is ready and automatically fix it on click.
+Valid partner input also fixes the local output; there are no separate Lock buttons.
+A failed share switches only that
+output to Copy for the rest of the page session. Key-detail copy buttons
+remain beside their fields; Copy secret is in the completion footer.
+Steps 2 and 3 also provide a secondary Paste action for their partner input,
+before the Copy/Share alternative.
+Partner input hints are replaced by green format-valid success boxes when valid data are entered; these
+remain until the input is changed or reset, including after advancing the exchange.
+The local send hint names the available action: copy and send to the partner,
+or share with the partner. It appears as soon as output is ready and
+is replaced by a green locking confirmation when Copy or Share is pressed,
+including cancelled or failed attempts. This confirms fixed local data, not
+successful delivery or copying; errors are still displayed separately.
+Each action hint is replaced one-for-one, preserving the happy-path step height.
+Generating new output restores its hint;
+copying key details or the final secret does not dismiss an exchange send hint.
+Identical local and partner bundles or encrypted partial secrets produce a
+non-blocking warning. Comparisons use decoded bytes, ignoring Base64 whitespace.
+Warnings follow the current data and are cleared on input changes or reset.
+Clipboard text is read only on a click and processed through the same validation
+and automatic locking/calculation as manual input. A locked partner input changes
+Paste to Clear instead of disabling the action. Clearing keeps the local output
+of that step, removes the partner input and dependent results, and restores Paste
+and the waiting hint. Unavailable inputs still disable the action, and delayed
+reads or calculations cannot restore cleared data.
+Clipboard read errors explain the browser restriction and retain the input.
+There is no automatic clipboard monitoring: `clipboardchange` is experimental
+and unsupported in Firefox and Safari, and clipboard access requirements vary by browser.
 Share buttons remain usable while a previous share promise is unsettled; the
 browser controls concurrent dialogs. Late errors from older attempts do not
 overwrite the latest attempt.
@@ -33,7 +123,9 @@ errors still use the existing handling. Native Android behavior needs device
 validation in addition to the browser regression tests.
 Native sharing requires an HTTP(S) link; directly opened `file:` links can only
 be copied.
-Messages appear as individual boxes ordered by error, warning, and notice.
+Messages appear as individual boxes ordered by success, error, notice, and warning.
+Field severity remains error, warning, notice, success: a success box never
+overrides an input error or an identical-data warning.
 Click a box or use its keyboard-focusable heading to show or hide full details
 below the unchanged brief summary.
 
@@ -55,8 +147,10 @@ The preview describes random bits and the selected mapping; the derived secret
 describes SHA-512 and the mapping. Public bundles describe their components as
 `ML-KEM-1024|X25519|Nonce · Base64`. Both encrypted partial-secret fields use
 `ML-KEM-1024 · Base64`.
-Their lengths are shown at the bottom right; copy/lock actions remain at the
-bottom left. Base64 fields show decoded bytes followed by text characters, including
+Their lengths are shown at the bottom right; exchange and final-secret copy
+actions are in the step footers. On narrow screens, field descriptions move
+below the full-width labels to avoid unnecessarily truncating them.
+Base64 fields show decoded bytes followed by text characters, including
 input fields. These byte counts are data sizes, not security-strength estimates.
 Secret fields show actual data bytes for complete encodings. Truncated hex/Base64url
 convert their exact bit counts to bytes, including fractional bytes. Other truncated
@@ -66,6 +160,8 @@ Hovering over an approximate count explains that it is theoretical capacity, not
 an actual file size or security strength. The character count follows the byte
 count. This is not a guarantee of entropy. Invalid encodings
 are identified explicitly instead of showing a decoded length.
+Steps use a consistent one-rem gap between content sections, tighter half-rem
+gaps within notice stacks, and separated action footers with compact buttons.
 
 ## Develop
 

@@ -62,9 +62,8 @@ browser randomness, and restarts periodic sampling. Internal phase changes withi
 the same step and merely expanding a step do not reset it.
 Steps turn green as soon as all their intended success notices are visible:
 configuration copied or shared; own bundle fixed and partner bundle valid;
-own partial secret fixed and partner partial secret valid; result calculated.
-The bundle and partial-secret notices distinguish a fixed output from one
-successfully copied or shared; cancelling or failing a transfer only fixes the output.
+own partial secret copied or shared and partner partial secret valid; result calculated.
+Cancelling or failing a transfer can fix the output without transferring it.
 All Share buttons briefly confirm completion, just like Copy. A pending or
 cancelled browser dialog is not reported as successfully shared, and completed
 sharing does not confirm receipt by the partner.
@@ -92,10 +91,10 @@ before the Copy/Share alternative.
 Partner input hints are replaced by green format-valid success boxes when valid data are entered; these
 remain until the input is changed or reset, including after advancing the exchange.
 The local send hint names the available action: copy and send to the partner,
-or share with the partner. It appears as soon as output is ready and
-is replaced by a green locking confirmation when Copy or Share is pressed,
-including cancelled or failed attempts. After a successful transfer, that
-confirmation identifies whether the output was copied or shared. Errors are
+or share with the partner. It appears as soon as output is ready. For the bundle,
+an attempted transfer replaces it with a locking confirmation. For the partial
+secret, the hint remains until copying or sharing succeeds, even if the output
+was fixed earlier. Successful transfer notices identify the action. Errors are
 still displayed separately.
 Each action hint is replaced one-for-one, preserving the happy-path step height.
 Generating new output restores its hint;

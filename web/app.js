@@ -199,8 +199,8 @@ function updateExchangeHints() {
       ? 'peerBundleFormatValid' : 'hintWaitKey'
     : null);
   updateExchangeHint(4, appState.ciphertextReady
-    ? appState.locks.ciphertextLocked ? ciphertextTransfer?.key || 'ownCiphertextFixed'
-      : getElement('shareCiphertextButton').hidden ? 'hintSendCiphertext' : 'hintShareCiphertext' : null);
+    ? ciphertextTransfer?.key ||
+      (getElement('shareCiphertextButton').hidden ? 'hintSendCiphertext' : 'hintShareCiphertext') : null);
   updateExchangeHint(5, appState.currentStep >= 3
     ? validatedPeerCiphertextValue !== null && validatedPeerCiphertextValue === getValue('peerCiphertextIn')
       ? 'peerCiphertextFormatValid' : 'hintWaitCiphertext'

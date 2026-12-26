@@ -276,10 +276,6 @@ const NOTICE_TEST_SCENARIOS = {
     patch(app.navigator, 'canShare', () => true);
     await prepareCiphertext();
   },
-  ownCiphertextFixed: async ({ field, input, prepareCiphertext }) => {
-    await prepareCiphertext();
-    input('peerCiphertextIn', field('myCiphertextOut').value);
-  },
   ownCiphertextCopied: async ({ app, field, patch, prepareCiphertext }) => {
     patch(app.navigator, 'clipboard', { writeText: async () => {} });
     await prepareCiphertext();

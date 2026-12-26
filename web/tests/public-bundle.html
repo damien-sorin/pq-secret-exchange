@@ -181,6 +181,7 @@
         assert(visibleSteps.length === 4 &&
           visibleSteps.every((step) => step.querySelector('.step-number[aria-hidden="true"] > svg')) &&
           new Set(visibleSteps.map((step) => step.querySelector('.step-number svg').innerHTML)).size === 4 &&
+          visibleSteps[1].querySelector('.step-title').textContent === 'Schlüssel austauschen' &&
           app.document.getElementById('peerPublicBundleIn').closest('.step-item') === visibleSteps[1] &&
           app.document.getElementById('myCiphertextOut').closest('.step-item') === visibleSteps[2] &&
           app.document.getElementById('peerCiphertextIn').closest('.step-item') === visibleSteps[2] &&
@@ -1157,7 +1158,7 @@
           partnerBundleLabel.textContent === "Partner's public bundle" &&
           !app.document.querySelector('[data-i18n="prepareCiphertext"]') &&
           app.document.getElementById('computeSharedSecretButton').textContent === 'Continue' &&
-          visibleSteps[1].querySelector('.step-title').textContent === 'Prepare key exchange' &&
+          visibleSteps[1].querySelector('.step-title').textContent === 'Exchange keys' &&
           visibleSteps[2].querySelector('.step-title').textContent === 'Exchange partial secrets' &&
           visibleSteps[3].querySelector('.step-title').textContent === 'Completion',
           'Step titles or in-step action headings were not translated');
@@ -1643,7 +1644,9 @@
             !app.document.getElementById('ciphertextDraft').hidden &&
             app.eval('appState.locks.ciphertextLocked') &&
             !peerCiphertext.matches(':disabled') &&
-            app.document.getElementById('step4-info').textContent === app.t('ownCiphertextFixed') &&
+            app.document.getElementById('step4-info').textContent === app.t(
+              app.document.getElementById('shareCiphertextButton').hidden ? 'hintSendCiphertext' : 'hintShareCiphertext') &&
+            app.document.getElementById('step4-info').closest('.notice').classList.contains('info') &&
             !app.document.querySelector('#step4-info strong') &&
             !ciphertextCopyButton.hidden && !ciphertextCopyButton.disabled,
             'Locking did not retain the partial secret and enable copying');
@@ -2778,8 +2781,12 @@
             !hintApp.eval('appState.locks.ciphertextLocked'),
             'Ready partial secret should be copyable while Continue waits for partner data');
           expectHint(5, 'hintWaitCiphertext');
+          let cancelShare;
           Object.defineProperty(hintApp.navigator, 'share', {
-            configurable: true, value: async () => { throw new hintApp.DOMException('Cancelled', 'AbortError'); },
+            configurable: true,
+            value: () => new Promise((resolve, reject) => {
+              cancelShare = () => reject(new hintApp.DOMException('Cancelled', 'AbortError'));
+            }),
           });
           Object.defineProperty(hintApp.navigator, 'canShare', { configurable: true, value: () => true });
           hintApp.updateOptionsShareUI();
@@ -2788,8 +2795,12 @@
           assert(field('step4-info').textContent === hintApp.t('hintShareCiphertext'),
             'Share hint did not follow the language change');
           hintApp.setLanguage('de');
-          await hintApp.shareCiphertext();
-          expectHint(4, 'ownCiphertextFixed');
+          const pendingCiphertextShare = hintApp.shareCiphertext();
+          expectHint(4, 'hintShareCiphertext');
+          assert(typeof cancelShare === 'function', 'Sharing did not open the pending dialog');
+          cancelShare();
+          await pendingCiphertextShare;
+          expectHint(4, 'hintShareCiphertext');
           assert(hintApp.eval('appState.locks.ciphertextLocked') && field('computeSharedSecretButton').disabled &&
             !field('shareCiphertextButton').hidden,
             'Cancelled sharing did not fix the partial secret or changed its action');
@@ -2798,10 +2809,10 @@
           await new Promise((resolve) => setTimeout(resolve, 2100));
           expectHint(3, 'peerBundleFormatValid');
           expectHint(5, 'peerCiphertextFormatValid');
-          expectHint(4, 'ownCiphertextFixed');
-          assert(field('step-2').classList.contains('completed') &&
+          expectHint(4, 'hintShareCiphertext');
+          assert(!field('step-2').classList.contains('completed') &&
             field('step5-info').closest('.notice').querySelector('summary').textContent.includes('Partner-Teilgeheimnis gültig.'),
-            'Valid partner data did not complete the step or use the updated success text');
+            'Valid partner data incorrectly completed the step without sending the local partial secret');
           hintApp.setLanguage('en');
           expectHint(5, 'peerCiphertextFormatValid');
           Object.defineProperty(hintApp.navigator, 'share', { configurable: true, value: async () => {} });
@@ -2809,13 +2820,13 @@
           expectHint(4, 'ownCiphertextShared');
           assert(field('step4-info').textContent === hintApp.t('ownCiphertextShared') &&
             field('step-2').classList.contains('completed'),
-            'Successful sharing did not replace the fixed notice or retain step completion');
+            'Successful sharing did not replace the instruction or complete the step');
           await hintApp.resetCiphertextStep();
           expectHint(3, 'peerBundleFormatValid');
           expectHint(5, 'hintWaitCiphertext');
           expectHint(4, 'hintShareCiphertext');
           input('peerCiphertextIn', field('myCiphertextOut').value);
-          expectHint(4, 'ownCiphertextFixed');
+          expectHint(4, 'hintShareCiphertext');
           assert(hintApp.eval('appState.locks.ciphertextLocked'),
             'Pasting a valid partner partial secret did not report the automatic lock');
           await hintApp.resetCiphertextStep();
@@ -2824,21 +2835,26 @@
             configurable: true, value: async () => { throw new Error('Share denied'); },
           });
           await hintApp.shareCiphertext();
-          expectHint(4, 'ownCiphertextFixed');
+          expectHint(4, 'hintSendCiphertext');
           assert(field('shareCiphertextButton').hidden && !field('copyCiphertextButton').hidden,
             'Share failure did not select the copy alternative');
           Object.defineProperty(hintApp.navigator, 'clipboard', {
             configurable: true, value: { writeText: async () => { throw new Error('Copy denied'); } },
           });
           await hintApp.copyText('myCiphertextOut', field('copyCiphertextButton'));
-          expectHint(4, 'ownCiphertextFixed');
+          expectHint(4, 'hintSendCiphertext');
+          let finishFirstCopy;
           Object.defineProperty(hintApp.navigator, 'clipboard', {
-            configurable: true, value: { writeText: async () => {} },
+            configurable: true, value: { writeText: () => new Promise((resolve) => { finishFirstCopy = resolve; }) },
           });
-          await hintApp.copyText('myCiphertextOut', field('copyCiphertextButton'));
+          const pendingFirstCopy = hintApp.copyText('myCiphertextOut', field('copyCiphertextButton'));
+          expectHint(4, 'hintSendCiphertext');
+          assert(typeof finishFirstCopy === 'function', 'Copying did not remain pending');
+          finishFirstCopy();
+          await pendingFirstCopy;
           expectHint(4, 'ownCiphertextCopied');
           assert(field('step4-info').textContent === hintApp.t('ownCiphertextCopied'),
-            'Successful copying did not replace the fixed notice');
+            'Successful copying did not replace the instruction');
           let finishCopy;
           Object.defineProperty(hintApp.navigator, 'clipboard', {
             configurable: true, value: { writeText: () => new Promise((resolve) => { finishCopy = resolve; }) },
@@ -3428,7 +3444,7 @@
               input(happyApp, 'peerCiphertextIn', partnerCiphertext);
               await waitFor(() => !!field('finalPasswordOut').value, 'Background calculation did not finish');
             } else await transferCiphertext();
-            expectNotices(2, scenario.partnerFirst ? 'success,success' : 'success,info');
+            expectNotices(2, 'success,info');
             expectHeight(2, ciphertextHeight);
             if (scenario.partnerFirst) await transferCiphertext();
             else {

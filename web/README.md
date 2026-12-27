@@ -143,8 +143,15 @@ mobile keyboard; transitions within the same step do not move focus.
 The default configuration is X448, ML-KEM-1024, HKDF-SHA3-512 and 64 ASCII94
 characters. X25519, P-384, P-521 and RSA-OAEP-SHA-256 with 3072-, 4096- or
 8192-bit keys; ML-KEM-768; HKDF-SHA-512 and BLAKE3 KDF are also available.
-RSA key sizes are key lengths, not security-bit estimates. RSA uses Web Crypto
-in a secure context; local-file support depends on the browser. RSA key
+Classical algorithm labels show the published estimated classical security
+strength first, followed by the conservative
+[NIST SP 800-57 security strength tier](https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final).
+Estimates: X25519 ≈128 and X448 ≈224 bits
+([RFC 7748](https://www.rfc-editor.org/rfc/rfc7748)); P-384 192 and P-521 256
+bits (SP 800-57); RSA-3072 128, RSA-4096 152 and RSA-8192 200 bits
+([NIST SP 800-56B Rev. 2](https://csrc.nist.gov/pubs/sp/800/56/b/r2/final), Appendix D).
+None of these values indicate post-quantum security.
+RSA uses Web Crypto in a secure context; local-file support depends on the browser. RSA key
 generation uses the browser's secure random source, and 8192-bit keys can take
 significantly longer. Live RSA regeneration is serialized; intermediate
 requests are coalesced and stale results discarded. Both parties must select the same cryptographic and output

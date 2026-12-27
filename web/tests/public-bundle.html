@@ -207,15 +207,17 @@
         const optionLabels = (id) => [...app.document.getElementById(id).options]
           .map((option) => [option.value, option.textContent]);
         assert(JSON.stringify(optionLabels('classicalSelect')) === JSON.stringify([
-          ['X25519', 'ECC - X25519 (≈128 Bit)'], ['X448', 'ECC - X448 (≈224 Bit)'],
-          ['P-384', 'ECC - P-384 (≈192 Bit)'], ['P-521', 'ECC - P-521 (≈256 Bit)'],
-          ['RSA-OAEP-3072', 'RSA - OAEP-SHA-256 (3072-bit key)'],
-          ['RSA-OAEP-4096', 'RSA - OAEP-SHA-256 (4096-bit key)'],
-          ['RSA-OAEP-8192', 'RSA - OAEP-SHA-256 (8192-bit key)'],
+          ['X25519', 'ECDH - X25519 (≈128 Bit, NIST-128Bit)'], ['X448', 'ECDH - X448 (≈224 Bit, NIST-192Bit)'],
+          ['P-384', 'ECDH - P-384 (≈192 Bit, NIST-192Bit)'], ['P-521', 'ECDH - P-521 (≈256 Bit, NIST-256Bit)'],
+          ['RSA-OAEP-3072', 'KTS-OAEP - RSA-3072-SHA-256 (≈128 Bit, NIST-128Bit)'],
+          ['RSA-OAEP-4096', 'KTS-OAEP - RSA-4096-SHA-256 (≈152 Bit, NIST-128Bit)'],
+          ['RSA-OAEP-8192', 'KTS-OAEP - RSA-8192-SHA-256 (≈200 Bit, NIST-192Bit)'],
         ]) && JSON.stringify(optionLabels('pqSelect')) === JSON.stringify([
-          ['ML-KEM-768', 'PQC - ML-KEM-768 (NIST 3 / 192-Bit AES)'],
-          ['ML-KEM-1024', 'PQC - ML-KEM-1024 (NIST 5 / 256-Bit AES)'],
-        ]) && optionLabels('kdfSelect').every(([, label]) => label.startsWith('KDF - ') && label.endsWith('(variabel)')),
+          ['ML-KEM-768', 'ML-KEM-768 (≈AES-192, NIST-Kat. 3)'],
+          ['ML-KEM-1024', 'ML-KEM-1024 (≈AES-256, NIST-Kat. 5)'],
+        ]) && JSON.stringify(optionLabels('kdfSelect')) === JSON.stringify([
+          ['HKDF-SHA3-512', 'HKDF-SHA3-512'], ['HKDF-SHA-512', 'HKDF-SHA-512'], ['BLAKE3', 'BLAKE3-KDF'],
+        ]),
         'Algorithm options are missing their types or strength descriptions');
         const selectedAlgorithmText = (id) =>
           app.document.querySelector(`[data-algorithm-selection-for="${id}"]`).textContent;
@@ -235,7 +237,8 @@
         'Partner inputs are not in separate, always-open status boxes');
         app.setLanguage('en');
         assert(partnerBoxes.every((box) => box.querySelector('.step-status-heading').textContent === 'Partner input') &&
-          optionLabels('kdfSelect').every(([, label]) => label.endsWith('(variable)')) &&
+          optionLabels('kdfSelect').at(-1)[1] === 'BLAKE3-KDF' &&
+          optionLabels('pqSelect').every(([, label]) => label.includes('NIST cat.')) &&
           selectedAlgorithmText('kdfSelect') === app.document.getElementById('kdfSelect').selectedOptions[0].textContent &&
           app.document.querySelector('[data-i18n="algorithmStrengthDescription"]').textContent ===
             app.t('algorithmStrengthDescription'),

@@ -38,29 +38,29 @@
           <div class="algorithm-fields">
             <label for="classicalSelect" data-i18n="classicalAlgorithm">Klassischer Algorithmus</label>
             <select id="classicalSelect" onchange="updateFormatOptions()">
-              <option value="X25519">ECC - X25519 (≈128 Bit)</option>
-              <option value="X448" selected>ECC - X448 (≈224 Bit)</option>
-              <option value="P-384">ECC - P-384 (≈192 Bit)</option>
-              <option value="P-521">ECC - P-521 (≈256 Bit)</option>
-              <option value="RSA-OAEP-3072">RSA - OAEP-SHA-256 (3072-bit key)</option>
-              <option value="RSA-OAEP-4096">RSA - OAEP-SHA-256 (4096-bit key)</option>
-              <option value="RSA-OAEP-8192">RSA - OAEP-SHA-256 (8192-bit key)</option>
+              <option value="X25519">ECDH - X25519 (≈128 Bit, NIST-128Bit)</option>
+              <option value="X448" selected>ECDH - X448 (≈224 Bit, NIST-192Bit)</option>
+              <option value="P-384">ECDH - P-384 (≈192 Bit, NIST-192Bit)</option>
+              <option value="P-521">ECDH - P-521 (≈256 Bit, NIST-256Bit)</option>
+              <option value="RSA-OAEP-3072">KTS-OAEP - RSA-3072-SHA-256 (≈128 Bit, NIST-128Bit)</option>
+              <option value="RSA-OAEP-4096">KTS-OAEP - RSA-4096-SHA-256 (≈152 Bit, NIST-128Bit)</option>
+              <option value="RSA-OAEP-8192">KTS-OAEP - RSA-8192-SHA-256 (≈200 Bit, NIST-192Bit)</option>
             </select>
             <span class="sub algorithm-selected" data-algorithm-selection-for="classicalSelect" aria-hidden="true"></span>
             <label for="pqSelect" data-i18n="pqAlgorithm">Post-Quanten-Algorithmus</label>
             <select id="pqSelect" onchange="updateFormatOptions()">
-              <option value="ML-KEM-768">PQC - ML-KEM-768 (NIST 3 / 192-Bit AES)</option>
-              <option value="ML-KEM-1024" selected>PQC - ML-KEM-1024 (NIST 5 / 256-Bit AES)</option>
+              <option value="ML-KEM-768" data-i18n="pqMlKem768Option">ML-KEM-768 (≈AES-192, NIST-Kat. 3)</option>
+              <option value="ML-KEM-1024" data-i18n="pqMlKem1024Option" selected>ML-KEM-1024 (≈AES-256, NIST-Kat. 5)</option>
             </select>
             <span class="sub algorithm-selected" data-algorithm-selection-for="pqSelect" aria-hidden="true"></span>
             <label for="kdfSelect" data-i18n="keyDerivation">Schlüsselableitung</label>
             <select id="kdfSelect" onchange="updateFormatOptions()">
-              <option value="HKDF-SHA3-512" data-i18n="kdfSha3Option" selected>KDF - HKDF-SHA3-512 (variabel)</option>
-              <option value="HKDF-SHA-512" data-i18n="kdfSha512Option">KDF - HKDF-SHA-512 (variabel)</option>
-              <option value="BLAKE3" data-i18n="kdfBlake3Option">KDF - BLAKE3 (variabel)</option>
+              <option value="HKDF-SHA3-512" selected>HKDF-SHA3-512</option>
+              <option value="HKDF-SHA-512">HKDF-SHA-512</option>
+              <option value="BLAKE3">BLAKE3-KDF</option>
             </select>
             <span class="sub algorithm-selected" data-algorithm-selection-for="kdfSelect" aria-hidden="true"></span>
-            <p class="sub" data-i18n="algorithmStrengthDescription">ECC-Werte bezeichnen die ungefähre klassische Sicherheitsstärke; bei PQC nennt die NIST-Kategorie den AES-Vergleich. Die KDF-Stärke hängt von Eingabe und Ausgabe ab.</p>
+            <p class="sub" data-i18n="algorithmStrengthDescription">Klassische Verfahren: veröffentlichte geschätzte klassische Sicherheitsstärke und konservative NIST-Sicherheitsstufe; kein Schutz gegen Quantenrechner. Bei PQC nennt die NIST-Kategorie den AES-Vergleich. Die KDF-Stärke hängt von Eingabe und Ausgabe ab.</p>
           </div>
           </fieldset>
         </details>

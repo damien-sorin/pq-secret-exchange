@@ -669,6 +669,9 @@ function updateKeyStatusUI() {
   const ready = !!appState.keys.publicBundle && !!getValue('myPublicBundleOut');
   updatePeerBundleActionUI();
   getElement('copyPublicBundleButton').disabled = !ready;
+  document.querySelectorAll('[data-inline-copy-for="copyPublicBundleButton"]').forEach((button) => {
+    button.disabled = !ready;
+  });
   updateOptionsShareUI();
   document.querySelectorAll('#step-1 [data-copy-when-fixed]').forEach((button) => {
     button.disabled = !appState.locks.publicKeyLocked || !ready;

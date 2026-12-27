@@ -1298,6 +1298,11 @@
           !publicBundleCopyButton.hidden && !publicBundleCopyButton.disabled &&
           !ciphertextCopyButton.hidden && ciphertextCopyButton.disabled,
           'Ready bundle copying or fixed-only key-detail copying has the wrong state');
+        const inlineBundleCopy = app.document.querySelector('[data-inline-copy-for="copyPublicBundleButton"]');
+        assert(inlineBundleCopy && !inlineBundleCopy.hidden && !inlineBundleCopy.disabled &&
+          inlineBundleCopy.closest('[data-control]').querySelector('textarea').id === 'myPublicBundleOut' &&
+          !inlineBundleCopy.closest('.step-actions'),
+          'The own public bundle field has no ready copy button of its own');
         const feedbackButton = publicBundleCopyButton;
         const normalLabel = feedbackButton.querySelector('[data-i18n="copy"]');
         const confirmation = feedbackButton.querySelector('.copy-confirmation');
@@ -2779,7 +2784,9 @@
           Object.defineProperty(hintApp.navigator, 'clipboard', {
             configurable: true, value: { writeText: async () => { throw new Error('Copy denied'); } },
           });
-          await hintApp.copyText('myPublicBundleOut', field('copyPublicBundleButton'));
+          hintApp.document.querySelector('[data-inline-copy-for="copyPublicBundleButton"]').click();
+          await waitFor(() => field('copy-error-myPublicBundleOut') && !field('copy-error-myPublicBundleOut').hidden,
+            'The inline bundle copy button did not attempt to copy');
           expectHint(2, 'ownBundleFixed');
           const copiedBundle = field('myPublicBundleOut').value;
           assert(hintApp.eval('appState.locks.publicKeyLocked') && field('generateSecretButton').disabled,

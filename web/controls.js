@@ -140,6 +140,13 @@ function initializeControls(inputActions, selectActions, copyAction, resetAction
               target.closest('.step-item') !== container.closest('.step-item')) {
             throw new Error(`Invalid output copy target: ${fieldId}`);
           }
+          if (Object.hasOwn(container.dataset, 'inlineCopy')) {
+            const inlineButton = button.cloneNode(true);
+            inlineButton.removeAttribute('id');
+            inlineButton.dataset.inlineCopyFor = copyId;
+            inlineButton.addEventListener('click', () => copyAction(fieldId, inlineButton));
+            button.before(inlineButton);
+          }
           target.replaceWith(button);
         } else if (lockButton || shareButton) {
           if (lockButton && (!(lockButton instanceof HTMLButtonElement) || copy !== 'conditional')) {

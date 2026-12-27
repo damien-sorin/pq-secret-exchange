@@ -94,7 +94,9 @@ as soon as the corresponding output is ready and automatically fix it on click.
 Valid partner input also fixes the local output; there are no separate Lock buttons.
 A failed share switches only that
 output to Copy for the rest of the page session. Key-detail copy buttons
-remain beside their fields; Copy secret is in the completion footer.
+remain beside their fields; the own public bundle also has a Copy button beside
+its field, which behaves like the footer Copy action and is shown even when
+Share replaces Copy in the footer. Copy secret is in the completion footer.
 Steps 2 and 3 also provide a secondary Paste action for their partner input,
 before the Copy/Share alternative.
 Partner input hints are replaced by green format-valid success boxes when valid data are entered; these

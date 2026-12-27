@@ -64,6 +64,9 @@ const hintTimers = new Map();
 const copyFeedbackTimers = new WeakMap();
 const pasteAttempts = new Map();
 let resetGeneration = 0;
+let rsaKeygenInFlight = false;
+let rsaKeygenPending = false;
+let ciphertextGenerationAttempt = 0;
 let peerBundleAttempt = 0;
 let validatedPeerBundleValue = null;
 let peerBundleGenerating = false;
@@ -533,7 +536,7 @@ function decodePublicBundleInput(input) {
 
   const options = getFormatOptions();
   const pqLength = CryptoAPI.PostQuantumKEM.getConstants(options.pq).publicKeySize;
-  const classicalLength = CryptoAPI.ClassicalECDH.getConstants(options.classical).publicKeySize;
+  const classicalLength = CryptoAPI.ClassicalKeyExchange.getConstants(options.classical).publicKeySize;
   if (bytes.length < 36 || !CryptoAPI.constantTimeEquals(bytes.slice(0, 4), new TextEncoder().encode('PQS2'))) {
     throw localizedError('invalidBundleFormat');
   }
@@ -563,12 +566,23 @@ async function initMyKeys(regenerate = false) {
   if (appState.locks.publicKeyLocked && regenerate) {
     return; // Don't regenerate if locked
   }
-  
+  const options = getFormatOptions();
+  const isRSA = CryptoAPI.ClassicalKeyExchange.isRSA(options.classical);
+  if (isRSA && rsaKeygenInFlight) {
+    rsaKeygenPending = true;
+    return;
+  }
+  if (isRSA) rsaKeygenInFlight = true;
+  const generation = resetGeneration;
+  let pqKeypair;
+  let keysStored = false;
   try {
     // Generate both PQ and classical keys
-    const options = getFormatOptions();
-    const pqKeypair = CryptoAPI.PostQuantumKEM.keygen(entropyPool, options.pq);
-    const classicalKeypair = CryptoAPI.ClassicalECDH.keygen(entropyPool, options.classical);
+    pqKeypair = CryptoAPI.PostQuantumKEM.keygen(entropyPool, options.pq);
+    const classicalKeypair = isRSA
+      ? await CryptoAPI.RSAOAEP.keygen(options.classical)
+      : CryptoAPI.ClassicalECDH.keygen(entropyPool, options.classical);
+    if (generation !== resetGeneration || appState.currentStep !== 1 || appState.locks.publicKeyLocked) return;
     const nonce = CryptoAPI.generateSeed("my-nonce", 32, entropyPool);
     
     // Store in state
@@ -576,6 +590,7 @@ async function initMyKeys(regenerate = false) {
       pk: pqKeypair.publicKey,
       sk: pqKeypair.secretKey
     };
+    keysStored = true;
     appState.keys.classical = {
       pk: classicalKeypair.publicKey,
       sk: classicalKeypair.secretKey
@@ -611,10 +626,21 @@ async function initMyKeys(regenerate = false) {
     updateHintUI(1);
     console.log("✓ Keys generated successfully");
   } catch (err) {
+    if (generation !== resetGeneration || appState.currentStep !== 1 || appState.locks.publicKeyLocked) return;
     console.error("Error generating keys:", err);
     showErrorBox('step1-hint-box', err);
     updateKeyStatusUI();
     updatePeerBundleActionUI();
+  } finally {
+    if (!keysStored && pqKeypair) pqKeypair.secretKey.fill(0);
+    if (isRSA) {
+      rsaKeygenInFlight = false;
+      if (rsaKeygenPending) {
+        rsaKeygenPending = false;
+        if (appState.currentStep === 1 && !appState.locks.publicKeyLocked &&
+            CryptoAPI.ClassicalKeyExchange.isRSA(getFormatOptions().classical)) initMyKeys(true);
+      }
+    }
   }
 }
 
@@ -672,6 +698,7 @@ function updateKeyStatusUI() {
 // ============================================================================
 
 function clearGeneratedCiphertextState() {
+  ciphertextGenerationAttempt++;
   appState.generationEventCounts.ciphertext = 0;
   ciphertextTransfer = null;
   appState.secrets.pq = null;
@@ -809,27 +836,44 @@ async function generateSecret() {
  */
 async function regenerateCiphertext() {
   if (!appState.peer.pqPk) return;
-  
+  const attempt = ++ciphertextGenerationAttempt;
+  const generation = resetGeneration;
+  const bundleAttempt = peerBundleAttempt;
+  const options = getFormatOptions();
+  const isRSA = CryptoAPI.ClassicalKeyExchange.isRSA(options.classical);
+  let classicalSecret;
   try {
     // Create ciphertext using peer's public key
     const encResult = CryptoAPI.PostQuantumKEM.encapsulate(
       appState.peer.pqPk,
       entropyPool,
-      getFormatOptions().pq
+      options.pq
     );
-    
-    // Compute the classical shared secret with the peer.
-    const xSecretResult = CryptoAPI.ClassicalECDH.computeSharedSecret(
-      appState.keys.classical.sk,
-      appState.peer.classicalPk,
-      getFormatOptions().classical
-    );
+    let classicalCiphertext = new Uint8Array();
+    if (isRSA) {
+      classicalSecret = CryptoAPI.generateSeed(`rsa-transport:${options.classical}`,
+        CryptoAPI.ClassicalKeyExchange.getConstants(options.classical).contributionSize, entropyPool);
+      classicalCiphertext = await CryptoAPI.RSAOAEP.encrypt(
+        appState.peer.classicalPk, classicalSecret, options.classical);
+    } else {
+      classicalSecret = CryptoAPI.ClassicalECDH.computeSharedSecret(
+        appState.keys.classical.sk, appState.peer.classicalPk, options.classical
+      ).sharedSecret;
+    }
+    if (generation !== resetGeneration || attempt !== ciphertextGenerationAttempt ||
+        bundleAttempt !== peerBundleAttempt || appState.locks.ciphertextLocked) {
+      classicalSecret.fill(0);
+      encResult.sharedSecret.fill(0);
+      return false;
+    }
     
     // Store ciphertext and prepare for peer
-    const myCtToPeer = encResult.ciphertext;
+    const myCtToPeer = isRSA
+      ? CryptoAPI.concatBytes(encResult.ciphertext, classicalCiphertext)
+      : encResult.ciphertext;
     const encodedCiphertext = CryptoAPI.encodeBase64(myCtToPeer);
     appState.secrets.pq = encResult.sharedSecret;
-    appState.secrets.classical = xSecretResult.sharedSecret;
+    appState.secrets.classical = classicalSecret;
     displayElement('myCiphertextOut', encodedCiphertext);
     ciphertextTransfer = null;
     appState.ciphertextReady = true;
@@ -840,6 +884,9 @@ async function regenerateCiphertext() {
     updateCiphertextActionUI();
     return true;
   } catch (err) {
+    if (classicalSecret) classicalSecret.fill(0);
+    if (generation !== resetGeneration || attempt !== ciphertextGenerationAttempt ||
+        bundleAttempt !== peerBundleAttempt || appState.locks.ciphertextLocked) return false;
     console.error("Error generating ciphertext:", err);
     appState.ciphertextReady = false;
     showErrorBox('ciphertext-hint-box', localizedError('ciphertextGenerationError'));
@@ -903,7 +950,9 @@ function validatePeerCiphertext() {
       }
       throw error;
     }
-    const expected = CryptoAPI.PostQuantumKEM.getConstants(getFormatOptions().pq).ciphertextSize;
+    const options = getFormatOptions();
+    const expected = CryptoAPI.PostQuantumKEM.getConstants(options.pq).ciphertextSize +
+      CryptoAPI.ClassicalKeyExchange.getConstants(options.classical).ciphertextSize;
     if (ciphertext.length !== expected) {
       throw localizedError('invalidCiphertextLength', { actual: ciphertext.length, expected });
     }
@@ -987,10 +1036,12 @@ async function computeSharedSecret() {
   updatePeerCiphertextActionUI();
   try {
     // Decapsulate to recover peer's shared secret
+    const options = getFormatOptions();
+    const pqCiphertextSize = CryptoAPI.PostQuantumKEM.getConstants(options.pq).ciphertextSize;
     const decResult = CryptoAPI.PostQuantumKEM.decapsulate(
-      peerCtToMe,
+      peerCtToMe.slice(0, pqCiphertextSize),
       appState.keys.pq.sk,
-      getFormatOptions().pq
+      options.pq
     );
     const pqFromPeer = decResult.sharedSecret;
     
@@ -1004,21 +1055,44 @@ async function computeSharedSecret() {
     const ssPqB = localFirst ? appState.secrets.pq : pqFromPeer;
     
     // Derive final hybrid secret
-    const options = getFormatOptions();
-    const { secret: finalSecret, sasMaterial } = await CryptoAPI.deriveHybridSecrets({
-      pqSharedSecretA: ssPqA,
-      pqSharedSecretB: ssPqB,
-      classicalSharedSecret: appState.secrets.classical,
-      publicBundleA: localFirst ? appState.keys.publicBundle : appState.peer.bundle,
-      publicBundleB: localFirst ? appState.peer.bundle : appState.keys.publicBundle,
-      ciphertextA: localFirst ? peerCtToMe : myCiphertext,
-      ciphertextB: localFirst ? myCiphertext : peerCtToMe,
-      classical: options.classical,
-      pq: options.pq,
-      kdf: options.kdf,
-      alphabet: ALPHABETS[options.mapping],
-      length: options.length
-    });
+    const isRSA = CryptoAPI.ClassicalKeyExchange.isRSA(options.classical);
+    let rsaFromPeer;
+    let classicalSecret = appState.secrets.classical;
+    if (isRSA) {
+      rsaFromPeer = await CryptoAPI.RSAOAEP.decrypt(
+        appState.keys.classical.sk, peerCtToMe.slice(pqCiphertextSize), options.classical);
+      try {
+        if (rsaFromPeer.length !== CryptoAPI.ClassicalKeyExchange.getConstants(options.classical).contributionSize) {
+          throw new Error('Invalid RSA shared secret length');
+        }
+        if (attempt !== peerCiphertextAttempt || appState.currentStep < 4) return;
+        classicalSecret = CryptoAPI.concatBytes(
+          localFirst ? rsaFromPeer : appState.secrets.classical,
+          localFirst ? appState.secrets.classical : rsaFromPeer);
+      } finally {
+        rsaFromPeer.fill(0);
+      }
+    }
+    let derived;
+    try {
+      derived = await CryptoAPI.deriveHybridSecrets({
+        pqSharedSecretA: ssPqA,
+        pqSharedSecretB: ssPqB,
+        classicalSharedSecret: classicalSecret,
+        publicBundleA: localFirst ? appState.keys.publicBundle : appState.peer.bundle,
+        publicBundleB: localFirst ? appState.peer.bundle : appState.keys.publicBundle,
+        ciphertextA: localFirst ? peerCtToMe : myCiphertext,
+        ciphertextB: localFirst ? myCiphertext : peerCtToMe,
+        classical: options.classical,
+        pq: options.pq,
+        kdf: options.kdf,
+        alphabet: ALPHABETS[options.mapping],
+        length: options.length
+      });
+    } finally {
+      if (isRSA) classicalSecret.fill(0);
+    }
+    const { secret: finalSecret, sasMaterial } = derived;
     
     if (attempt !== peerCiphertextAttempt || appState.currentStep < 4) return;
     field.readOnly = true;
@@ -1350,7 +1424,7 @@ function invalidFormatFields(mapping, lengthText) {
   const length = Number(lengthText);
   const fields = [];
   const validKdf = ['HKDF-SHA-512', 'HKDF-SHA3-512', 'BLAKE3'].includes(getElement('kdfSelect').value);
-  if (!['X25519', 'X448', 'P-384', 'P-521'].includes(getElement('classicalSelect').value)) fields.push('classicalSelect');
+  if (!CryptoAPI.ClassicalKeyExchange.isSupported(getElement('classicalSelect').value)) fields.push('classicalSelect');
   if (!['ML-KEM-768', 'ML-KEM-1024'].includes(getElement('pqSelect').value)) fields.push('pqSelect');
   if (!Object.hasOwn(ALPHABETS, mapping)) fields.push('alphabetSelect');
   if (!validKdf) fields.push('kdfSelect');
@@ -1367,7 +1441,7 @@ function validateFormatOptions(mapping, lengthText) {
   const classical = getElement('classicalSelect').value;
   const pq = getElement('pqSelect').value;
   const kdf = getElement('kdfSelect').value;
-  if (!['X25519', 'X448', 'P-384', 'P-521'].includes(classical) ||
+  if (!CryptoAPI.ClassicalKeyExchange.isSupported(classical) ||
       !['ML-KEM-768', 'ML-KEM-1024'].includes(pq) ||
       !['HKDF-SHA-512', 'HKDF-SHA3-512', 'BLAKE3'].includes(kdf)) {
     throw localizedError('invalidFormatOptions');
@@ -1884,11 +1958,12 @@ function updateFieldDescriptions() {
   getElement('previewSecretLabel').closest('label').title = previewNotice.textContent;
   document.querySelectorAll('[data-selected-pq]').forEach((el) => { el.textContent = getElement('pqSelect').value; });
   document.querySelectorAll('[data-selected-classical]').forEach((el) => { el.textContent = getElement('classicalSelect').value; });
+  const ciphertextDescription = `${getElement('pqSelect').value}${CryptoAPI.ClassicalKeyExchange.isRSA(getElement('classicalSelect').value) ? ` + ${getElement('classicalSelect').value}` : ''} · Base64`;
   for (const [id, text] of [
     ['myPublicKeyPQOut', `${getElement('pqSelect').value} · Base64`],
     ['myPublicKeyXOut', `${getElement('classicalSelect').value} · Base64`],
-    ['myCiphertextOut', `${getElement('pqSelect').value} · Base64`],
-    ['peerCiphertextIn', `${getElement('pqSelect').value} · Base64`],
+    ['myCiphertextOut', ciphertextDescription],
+    ['peerCiphertextIn', ciphertextDescription],
   ]) {
     getElement(id).closest('[data-control]').querySelector('.field-description').textContent = text;
   }

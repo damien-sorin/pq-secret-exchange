@@ -209,6 +209,9 @@
         assert(JSON.stringify(optionLabels('classicalSelect')) === JSON.stringify([
           ['X25519', 'ECC - X25519 (≈128 Bit)'], ['X448', 'ECC - X448 (≈224 Bit)'],
           ['P-384', 'ECC - P-384 (≈192 Bit)'], ['P-521', 'ECC - P-521 (≈256 Bit)'],
+          ['RSA-OAEP-3072', 'RSA - OAEP-SHA-256 (3072-bit key)'],
+          ['RSA-OAEP-4096', 'RSA - OAEP-SHA-256 (4096-bit key)'],
+          ['RSA-OAEP-8192', 'RSA - OAEP-SHA-256 (8192-bit key)'],
         ]) && JSON.stringify(optionLabels('pqSelect')) === JSON.stringify([
           ['ML-KEM-768', 'PQC - ML-KEM-768 (NIST 3 / 192-Bit AES)'],
           ['ML-KEM-1024', 'PQC - ML-KEM-1024 (NIST 5 / 256-Bit AES)'],

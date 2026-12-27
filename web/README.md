@@ -141,8 +141,13 @@ When changing steps, focus moves to the new step heading rather than opening a
 mobile keyboard; transitions within the same step do not move focus.
 
 The default configuration is X448, ML-KEM-1024, HKDF-SHA3-512 and 64 ASCII94
-characters. X25519, P-384 and P-521; ML-KEM-768; HKDF-SHA-512 and BLAKE3 KDF
-are also available. Both parties must select the same cryptographic and output
+characters. X25519, P-384, P-521 and RSA-OAEP-SHA-256 with 3072-, 4096- or
+8192-bit keys; ML-KEM-768; HKDF-SHA-512 and BLAKE3 KDF are also available.
+RSA key sizes are key lengths, not security-bit estimates. RSA uses Web Crypto
+in a secure context; local-file support depends on the browser. RSA key
+generation uses the browser's secure random source, and 8192-bit keys can take
+significantly longer. Live RSA regeneration is serialized; intermediate
+requests are coalesced and stale results discarded. Both parties must select the same cryptographic and output
 options. A mismatched configuration digest in a public bundle is rejected.
 The default output length is 64 characters. A chosen length is retained when
 changing alphabets; invalid values must be corrected explicitly. HKDF permits
@@ -159,7 +164,7 @@ The secret-preview label instead explains the currently selected mapping in its 
 The preview describes random bits and the selected mapping; the derived secret
 describes the selected KDF and mapping. Public bundles contain a configuration
 digest, public keys and nonce; encrypted partial-secret fields identify the
-selected ML-KEM variant.
+selected ML-KEM variant and, for RSA, the RSA transport.
 Their lengths are shown at the bottom right; exchange and final-secret copy
 actions are in the step footers. On narrow screens, field descriptions move
 below the full-width labels to avoid unnecessarily truncating them.
@@ -186,12 +191,17 @@ array `[classical, pq, kdf, mapping, length]`, the selected ML-KEM public key,
 the selected classical public key and a 32-byte nonce. Both parties reject a
 bundle whose configuration digest differs from their own. Bundles are ordered
 lexicographically; ciphertexts break ties. Each ordered ML-KEM secret and
-ciphertext belongs to the recipient of that ciphertext.
+ciphertext belongs to the recipient of that ciphertext. RSA public keys are
+encoded as the fixed-size unsigned big-endian modulus with public exponent
+65537. For RSA, each ciphertext appends an RSA-OAEP-SHA-256 encryption of a
+fresh 32-byte classical contribution to the ML-KEM ciphertext.
 
 The transcript is the UTF-8 label `PQ-Secret-Exchange-v2`, the two ordered
 bundles and their corresponding ciphertexts. Its SHA3-512 digest is the salt
 for HKDF extraction from the two ordered ML-KEM secrets and the classical
-ECDH secret. P-384 and P-521 contribute the shared point's x-coordinate.
+ECDH secret. For RSA, the classical input consists of the two transported
+contributions ordered by recipient, and both appended RSA ciphertexts are part
+of the transcript. P-384 and P-521 contribute the shared point's x-coordinate.
 For BLAKE3 KDF, the root is BLAKE3 in derive-key mode over `salt || IKM`,
 with context `PQ-Secret-Exchange v2 root key`.
 
@@ -236,9 +246,10 @@ Open [the application](http://localhost:8000/) or
 [the browser tests](http://localhost:8000/tests/public-bundle.html). The test
 page reports whether the tests passed or failed.
 The [cryptography configuration tests](tests/crypto-configuration.html) exercise
-all 24 algorithm combinations, the output limits and retries, replaceable
-Base64 and secure-random providers, configuration links and a 3,000-character
-two-party exchange.
+all 24 ECC/ML-KEM/KDF combinations, RSA two-party exchanges, the output limits
+and retries, replaceable Base64 and secure-random providers, configuration links
+and a 3,000-character two-party exchange. RSA test categories are separated by
+key size because 8192-bit generation can be slow.
 The [notice integration tests](tests/notices-tests.html) trigger every registered
 message in every allowed step through application inputs and handlers, with
 controlled browser/cryptographic failures where required. Each scenario loads a
@@ -275,6 +286,7 @@ when a shared component changes:
 | Completion, result or verification display | `completion`, `happy-path` | Notices `completion` |
 | Messages or translations | `exchange-notices`, `gallery`, and affected UI categories | Affected notice steps in both URL contexts |
 | Algorithm wrappers or primitives | `primitives`, `happy-path` | Crypto `hkdf`, `matrix`, `two-party` as affected |
+| RSA transport or live regeneration | `primitives`, `happy-path` | Crypto `rsa-3072`, `rsa-4096`, `rsa-8192`, `rsa-lifecycle` as affected |
 | Base64 or secure-random provider | `primitives`, `happy-path` | Crypto `platform`, `two-party`; notices `configuration` for preview errors |
 | Output alphabet, length, KDF or sampling | `configuration`, `layout`, `workflow` | Crypto `output-limits`, `retries`, `long-output`, `matrix`, `two-party` as affected |
 | Configuration links or locking | `configuration`, `configuration-sharing` | Crypto `defaults`, `links`, `mismatch`; notices `configuration` |
@@ -306,6 +318,7 @@ dependencies, so it can also be opened directly from the filesystem.
   third-party bundles.
 - `libs/capi-*.js`: application-owned wrappers for external cryptographic
   algorithms. `capi-ecdh.js` covers the supported elliptic-curve exchanges;
+  `capi-rsa-oaep.js` wraps the browser's RSA-OAEP implementation;
   `capi-sha2.js` and `capi-sha3.js` provide hash implementations;
   `capi-hkdf.js` and `capi-blake3-kdf.js` wrap the KDFs, while `kdf.js`
   selects between them. The current HKDF backend requires hash providers

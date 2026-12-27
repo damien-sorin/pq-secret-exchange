@@ -40,13 +40,15 @@ async function deriveHybridSecrets(params) {
     publicBundleA, publicBundleB, ciphertextA, ciphertextB,
     classical, pq, kdf, alphabet, length
   } = params;
-  const classicalLength = ClassicalECDH.getConstants(classical).sharedSecretSize;
+  const classicalConstants = ClassicalKeyExchange.getConstants(classical);
+  const classicalLength = classicalConstants.sharedSecretSize;
   const pqConstants = PostQuantumKEM.getConstants(pq);
-  const bundleLength = 36 + pqConstants.publicKeySize + ClassicalECDH.getConstants(classical).publicKeySize + 32;
+  const bundleLength = 36 + pqConstants.publicKeySize + classicalConstants.publicKeySize + 32;
   for (const [value, expected] of [
     [pqSharedSecretA, 32], [pqSharedSecretB, 32], [classicalSharedSecret, classicalLength],
     [publicBundleA, bundleLength], [publicBundleB, bundleLength],
-    [ciphertextA, pqConstants.ciphertextSize], [ciphertextB, pqConstants.ciphertextSize]
+    [ciphertextA, pqConstants.ciphertextSize + classicalConstants.ciphertextSize],
+    [ciphertextB, pqConstants.ciphertextSize + classicalConstants.ciphertextSize]
   ]) {
     if (!ArrayBuffer.isView(value) || Object.prototype.toString.call(value) !== '[object Uint8Array]' ||
         value.length !== expected) {

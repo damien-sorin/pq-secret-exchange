@@ -3,6 +3,8 @@ const CryptoAPI = {
   EntropyPool,
   PostQuantumKEM,
   ClassicalECDH,
+  ClassicalKeyExchange,
+  RSAOAEP,
   
   // Randomness
   getSecureRandomValues(bytes) {

@@ -42,6 +42,9 @@
               <option value="X448" selected>ECC - X448 (≈224 Bit)</option>
               <option value="P-384">ECC - P-384 (≈192 Bit)</option>
               <option value="P-521">ECC - P-521 (≈256 Bit)</option>
+              <option value="RSA-OAEP-3072">RSA - OAEP-SHA-256 (3072-bit key)</option>
+              <option value="RSA-OAEP-4096">RSA - OAEP-SHA-256 (4096-bit key)</option>
+              <option value="RSA-OAEP-8192">RSA - OAEP-SHA-256 (8192-bit key)</option>
             </select>
             <span class="sub algorithm-selected" data-algorithm-selection-for="classicalSelect" aria-hidden="true"></span>
             <label for="pqSelect" data-i18n="pqAlgorithm">Post-Quanten-Algorithmus</label>
@@ -351,15 +354,17 @@
   <script src="libs/capi-random.js?v=1.0"></script>
   <script src="libs/entropy.js?v=1.1"></script>
   <script src="libs/capi-ecdh.js?v=1.0"></script>
+  <script src="libs/capi-rsa-oaep.js?v=1.3"></script>
+  <script src="libs/classical.js?v=1.2"></script>
   <script src="libs/capi-ml-kem.js?v=1.1"></script>
   <script src="libs/capi-blake3-kdf.js?v=1.0"></script>
   <script src="libs/capi-hkdf.js?v=1.0"></script>
   <script src="libs/kdf.js?v=1.2"></script>
-  <script src="libs/hybrid-secret.js?v=2.0"></script>
-  <script src="libs/crypto-api.js?v=1.4"></script>
-  <script src="translations.js?v=4.64"></script>
+  <script src="libs/hybrid-secret.js?v=2.1"></script>
+  <script src="libs/crypto-api.js?v=1.5"></script>
+  <script src="translations.js?v=4.65"></script>
   <script src="notices.js?v=1.19"></script>
   <script src="controls.js?v=1.14"></script>
-  <script src="app.js?v=4.72"></script>
+  <script src="app.js?v=4.73"></script>
 </body>
 </html>

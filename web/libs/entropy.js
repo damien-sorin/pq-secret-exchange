@@ -5,7 +5,7 @@ class EntropyPool extends EventTarget {
     this.eventCount = 0;
     
     // Initialize with system RNG
-    crypto.getRandomValues(this.pool);
+    getSecureRandomValues(this.pool);
   }
 
   /**
@@ -53,7 +53,7 @@ class EntropyPool extends EventTarget {
    * Reset to initial state (for testing or resetting)
    */
   reset() {
-    crypto.getRandomValues(this.pool);
+    getSecureRandomValues(this.pool);
     this.eventCount = 0;
     this.dispatchEvent(new Event('change'));
   }
@@ -69,7 +69,7 @@ class EntropyPool extends EventTarget {
  */
 function generateSeed(domainLabel, byteLen = 32, entropyPool, userText = "") {
   const sysRand = new Uint8Array(32);
-  crypto.getRandomValues(sysRand);
+  getSecureRandomValues(sysRand);
   
   const domain = new TextEncoder().encode(domainLabel);
   const userInput = new TextEncoder().encode(userText);

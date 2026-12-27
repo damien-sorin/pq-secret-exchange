@@ -164,6 +164,12 @@ const NOTICE_TEST_SCENARIOS = {
     await start();
     input('peerPublicBundleIn', '!invalid-base64!');
   },
+  configurationMismatch: async ({ app, field, start, input }) => {
+    await start();
+    const bytes = app.eval('CryptoAPI').decodeBase64(field('myPublicBundleOut').value);
+    bytes[4] ^= 1;
+    input('peerPublicBundleIn', app.eval('CryptoAPI').encodeBase64(bytes));
+  },
   ciphertextGenerationError: async (test, step) => {
     const { app, field, patch, fail, start, input, prepareCiphertext, failCiphertextRefresh } = test;
     if (step === 'step-1') {
@@ -256,6 +262,11 @@ const NOTICE_TEST_SCENARIOS = {
   invalidCiphertextFormat: async ({ prepareCiphertext, input }) => {
     await prepareCiphertext();
     input('peerCiphertextIn', '!invalid-base64!');
+  },
+  outputSamplingFailed: async ({ app, field, patch, prepareCiphertext, input }) => {
+    await prepareCiphertext();
+    patch(app.NobleHashes, 'expand', (_hash, _key, _info, length) => new app.Uint8Array(length).fill(255));
+    input('peerCiphertextIn', field('myCiphertextOut').value);
   },
   invalidCiphertextLength: async ({ app, prepareCiphertext, input }) => {
     await prepareCiphertext();
@@ -380,6 +391,18 @@ async function runNoticeIntegrationTests() {
   let failed = 0;
   let otherContext = 0;
   try {
+    const selection = createTestSelection({
+      configuration: 'configuration and preview notices',
+      bundle: 'public bundle exchange notices',
+      ciphertext: 'encrypted partial secret notices',
+      completion: 'result and verification notices',
+    });
+    const categoriesByStep = {
+      'step-0': 'configuration',
+      'step-1': 'bundle',
+      'step-2': 'ciphertext',
+      'step-3': 'completion',
+    };
     validateNoticeDefinitions();
     assertNoticeTest(['http:', 'https:', 'file:'].includes(location.protocol), 'Unsupported test URL');
     for (const key of Object.keys(NOTICE_DEFINITIONS)) {
@@ -388,6 +411,8 @@ async function runNoticeIntegrationTests() {
     for (const key of Object.keys(NOTICE_TEST_SCENARIOS)) getNoticeDefinition(key);
     for (const [key, definition] of Object.entries(NOTICE_DEFINITIONS)) {
       for (const step of definition.steps) {
+        assertNoticeTest(Object.hasOwn(categoriesByStep, step), `No test category for notice step: ${step}`);
+        if (!selection.has(categoriesByStep[step])) continue;
         const row = document.createElement('li');
         row.dataset.noticeKey = key;
         row.dataset.noticeStep = step;
@@ -420,7 +445,7 @@ async function runNoticeIntegrationTests() {
       }
     }
     result.dataset.status = failed ? 'failed' : 'passed';
-    result.textContent = `Notice integration tests ${failed ? 'failed' : 'passed'}: ${passed} passed, ${failed} failed, ${otherContext} require the other URL context. Run both contexts for complete coverage.`;
+    result.textContent = `Notice integration tests ${failed ? 'failed' : 'passed'} (${selection.description}): ${passed} passed, ${failed} failed, ${otherContext} require the other URL context. Run both contexts for complete coverage.`;
   } catch (error) {
     result.dataset.status = 'failed';
     result.textContent = `Notice integration tests failed: ${error.message}`;

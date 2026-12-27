@@ -86,7 +86,6 @@ let preparedShareFrame = null;
 let activeShareFrame = null;
 let useIsolatedSharing = false;
 let initialOptions;
-let lengthManuallyChosen = false;
 
 // ============================================================================
 // 2. STEP MANAGEMENT
@@ -114,7 +113,7 @@ function setLanguage(selectedLanguage) {
   language = selectedLanguage;
   document.documentElement.lang = language;
   document.querySelectorAll('[data-i18n]').forEach((el) => {
-    el.textContent = t(el.dataset.i18n, { secretBytes: CryptoAPI.SHARED_SECRET_BYTES });
+    el.textContent = t(el.dataset.i18n);
   });
   document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
     el.placeholder = t(el.dataset.i18nPlaceholder);
@@ -421,7 +420,9 @@ function resetStepContent(stepNum) {
       hideErrorBox('options-share-hint');
       getElement('alphabetSelect').value = initialOptions.mapping;
       getElement('maxLength').value = initialOptions.length;
-      lengthManuallyChosen = initialOptions.lengthManuallyChosen;
+      getElement('classicalSelect').value = initialOptions.classical;
+      getElement('pqSelect').value = initialOptions.pq;
+      getElement('kdfSelect').value = initialOptions.kdf;
       updateCharacterCountBounds();
       break;
 
@@ -530,14 +531,28 @@ function decodePublicBundleInput(input) {
     throw err;
   }
 
-  if (bytes.length !== 1568 + 32 + 32) {
+  const options = getFormatOptions();
+  const pqLength = CryptoAPI.PostQuantumKEM.getConstants(options.pq).publicKeySize;
+  const classicalLength = CryptoAPI.ClassicalECDH.getConstants(options.classical).publicKeySize;
+  if (bytes.length < 36 || !CryptoAPI.constantTimeEquals(bytes.slice(0, 4), new TextEncoder().encode('PQS2'))) {
     throw localizedError('invalidBundleFormat');
   }
+  if (!CryptoAPI.constantTimeEquals(bytes.slice(0, 36), getBundleHeader(options))) {
+    throw localizedError('configurationMismatch');
+  }
+  if (bytes.length !== 36 + pqLength + classicalLength + 32) throw localizedError('invalidBundleFormat');
   return {
-    pqPublicKey: bytes.slice(0, 1568),
-    classicalPublicKey: bytes.slice(1568, 1600),
-    nonce: bytes.slice(1600),
+    bytes,
+    pqPublicKey: bytes.slice(36, 36 + pqLength),
+    classicalPublicKey: bytes.slice(36 + pqLength, 36 + pqLength + classicalLength),
+    nonce: bytes.slice(36 + pqLength + classicalLength),
   };
+}
+
+function getBundleHeader(options) {
+  const encoder = new TextEncoder();
+  const config = JSON.stringify([options.classical, options.pq, options.kdf, options.mapping, options.length]);
+  return CryptoAPI.concatBytes(encoder.encode('PQS2'), CryptoAPI.sha3_256(encoder.encode(config)));
 }
 
 /**
@@ -551,8 +566,9 @@ async function initMyKeys(regenerate = false) {
   
   try {
     // Generate both PQ and classical keys
-    const pqKeypair = CryptoAPI.PostQuantumKEM.keygen(entropyPool);
-    const classicalKeypair = CryptoAPI.ClassicalECDH.keygen(entropyPool);
+    const options = getFormatOptions();
+    const pqKeypair = CryptoAPI.PostQuantumKEM.keygen(entropyPool, options.pq);
+    const classicalKeypair = CryptoAPI.ClassicalECDH.keygen(entropyPool, options.classical);
     const nonce = CryptoAPI.generateSeed("my-nonce", 32, entropyPool);
     
     // Store in state
@@ -568,6 +584,7 @@ async function initMyKeys(regenerate = false) {
     
     // Create public bundle (all things peer needs)
     appState.keys.publicBundle = CryptoAPI.concatBytes(
+      getBundleHeader(options),
       pqKeypair.publicKey,
       classicalKeypair.publicKey,
       nonce
@@ -678,7 +695,7 @@ function validatePeerBundle() {
     if (!field.value.trim()) throw localizedError('peerKeyRequired');
     bundle = decodePublicBundleInput(field.value);
   } catch (err) {
-    if (err?.translationKey !== 'peerKeyRequired' && err?.translationKey !== 'invalidBundleFormat') {
+    if (!['peerKeyRequired', 'invalidBundleFormat', 'configurationMismatch'].includes(err?.translationKey)) {
       throw err;
     }
     field.setAttribute('aria-invalid', 'true');
@@ -709,7 +726,7 @@ function processPeerBundle() {
   const bundle = validatePeerBundle();
   if (bundle) {
     const { pqPublicKey, classicalPublicKey, nonce } = bundle;
-    appState.peer.bundle = CryptoAPI.concatBytes(pqPublicKey, classicalPublicKey, nonce);
+    appState.peer.bundle = bundle.bytes;
     appState.peer.pqPk = pqPublicKey;
     appState.peer.classicalPk = classicalPublicKey;
     appState.peer.nonce = nonce;
@@ -797,13 +814,15 @@ async function regenerateCiphertext() {
     // Create ciphertext using peer's public key
     const encResult = CryptoAPI.PostQuantumKEM.encapsulate(
       appState.peer.pqPk,
-      entropyPool
+      entropyPool,
+      getFormatOptions().pq
     );
     
-    // Compute X25519 shared secret with peer
+    // Compute the classical shared secret with the peer.
     const xSecretResult = CryptoAPI.ClassicalECDH.computeSharedSecret(
       appState.keys.classical.sk,
-      appState.peer.classicalPk
+      appState.peer.classicalPk,
+      getFormatOptions().classical
     );
     
     // Store ciphertext and prepare for peer
@@ -884,8 +903,9 @@ function validatePeerCiphertext() {
       }
       throw error;
     }
-    if (ciphertext.length !== 1568) {
-      throw localizedError('invalidCiphertextLength', { actual: ciphertext.length, expected: 1568 });
+    const expected = CryptoAPI.PostQuantumKEM.getConstants(getFormatOptions().pq).ciphertextSize;
+    if (ciphertext.length !== expected) {
+      throw localizedError('invalidCiphertextLength', { actual: ciphertext.length, expected });
     }
     field.removeAttribute('aria-invalid');
     hideErrorBox('step5-hint-box');
@@ -969,7 +989,8 @@ async function computeSharedSecret() {
     // Decapsulate to recover peer's shared secret
     const decResult = CryptoAPI.PostQuantumKEM.decapsulate(
       peerCtToMe,
-      appState.keys.pq.sk
+      appState.keys.pq.sk,
+      getFormatOptions().pq
     );
     const pqFromPeer = decResult.sharedSecret;
     
@@ -983,6 +1004,7 @@ async function computeSharedSecret() {
     const ssPqB = localFirst ? appState.secrets.pq : pqFromPeer;
     
     // Derive final hybrid secret
+    const options = getFormatOptions();
     const { secret: finalSecret, sasMaterial } = await CryptoAPI.deriveHybridSecrets({
       pqSharedSecretA: ssPqA,
       pqSharedSecretB: ssPqB,
@@ -990,7 +1012,12 @@ async function computeSharedSecret() {
       publicBundleA: localFirst ? appState.keys.publicBundle : appState.peer.bundle,
       publicBundleB: localFirst ? appState.peer.bundle : appState.keys.publicBundle,
       ciphertextA: localFirst ? peerCtToMe : myCiphertext,
-      ciphertextB: localFirst ? myCiphertext : peerCtToMe
+      ciphertextB: localFirst ? myCiphertext : peerCtToMe,
+      classical: options.classical,
+      pq: options.pq,
+      kdf: options.kdf,
+      alphabet: ALPHABETS[options.mapping],
+      length: options.length
     });
     
     if (attempt !== peerCiphertextAttempt || appState.currentStep < 4) return;
@@ -1010,7 +1037,8 @@ async function computeSharedSecret() {
   } catch (err) {
     if (attempt !== peerCiphertextAttempt) return;
     console.error("Error computing secret:", err);
-    showErrorBox('step5-hint-box', err);
+    showErrorBox('step5-hint-box', err?.code === 'OUTPUT_SAMPLING_EXHAUSTED'
+      ? localizedError('outputSamplingFailed') : err);
   } finally {
     if (attempt === peerCiphertextAttempt) {
       peerCiphertextComputing = false;
@@ -1022,10 +1050,10 @@ async function computeSharedSecret() {
 /**
  * Display password in step 5
  */
-function displayPasswordOutput({ mapping, length }) {
+function displayPasswordOutput() {
   if (!appState.secrets.rawPassword) return;
 
-  displaySecret('finalPasswordOut', appState.secrets.rawPassword, mapping, length);
+  displayElement('finalPasswordOut', appState.secrets.rawPassword);
   updateSASFingerprint();
 }
 
@@ -1155,7 +1183,7 @@ class EntropyCollector {
     const sample = () => {
       if (!this.listeners) return;
       const bytes = new Uint8Array(32);
-      crypto.getRandomValues(bytes);
+      CryptoAPI.getSecureRandomValues(bytes);
       this.pool.absorb(bytes);
       this.timeoutHandle = setTimeout(sample, 500);
     };
@@ -1271,25 +1299,36 @@ const ALPHABETS = {
   hex: "0123456789abcdef"
 };
 
-function getDefaultCharacterCount(mapping) {
+const characterLimits = new Map();
+
+function getMaximumCharacterCount(mapping, kdf = getElement('kdfSelect').value) {
   if (!Object.hasOwn(ALPHABETS, mapping)) throw new Error(`Unsupported character mapping: ${mapping}`);
+  const maxBytes = CryptoAPI.KeyDerivation.maxBytes(kdf);
+  if (maxBytes === null) return null;
+  const cacheKey = `${mapping}:${maxBytes}`;
+  if (characterLimits.has(cacheKey)) return characterLimits.get(cacheKey);
   const base = BigInt(ALPHABETS[mapping].length);
-  let maximum = (1n << BigInt(CryptoAPI.SHARED_SECRET_BYTES * 8)) - 1n;
-  let count = 0;
-  do {
-    count++;
-    maximum /= base;
-  } while (maximum > 0n);
+  const limit = 1n << BigInt(maxBytes * 8);
+  let count = Math.floor(maxBytes * 8 / Math.log2(Number(base)));
+  while (base ** BigInt(count) > limit) count--;
+  while (base ** BigInt(count + 1) <= limit) count++;
+  characterLimits.set(cacheKey, count);
   return count;
 }
 
 function updateCharacterCountBounds() {
   const field = getElement('maxLength');
   const mapping = getElement('alphabetSelect').value;
-  if (Object.hasOwn(ALPHABETS, mapping)) {
-    const max = getDefaultCharacterCount(mapping);
-    field.max = String(max);
-    field.title = t('characterCountRange', { max });
+  if (Object.hasOwn(ALPHABETS, mapping) &&
+      ['HKDF-SHA-512', 'HKDF-SHA3-512', 'BLAKE3'].includes(getElement('kdfSelect').value)) {
+    const max = getMaximumCharacterCount(mapping);
+    if (max === null) {
+      field.removeAttribute('max');
+      field.title = t('characterCountUnbounded');
+    } else {
+      field.max = String(max);
+      field.title = t('characterCountRange', { max });
+    }
   } else {
     field.removeAttribute('max');
     field.title = '';
@@ -1297,19 +1336,12 @@ function updateCharacterCountBounds() {
 }
 
 function updateCharacterMapping() {
-  const mapping = getElement('alphabetSelect').value;
-  if (Object.hasOwn(ALPHABETS, mapping) &&
-      (!lengthManuallyChosen || invalidFormatFields(mapping, getElement('maxLength').value).length)) {
-    getElement('maxLength').value = String(getDefaultCharacterCount(mapping));
-    lengthManuallyChosen = false;
-  }
   updateCharacterCountBounds();
   return updateFormatOptions();
 }
 
 function updateCharacterCount() {
   const field = getElement('maxLength');
-  lengthManuallyChosen = true;
   if (/^0+$/.test(field.value)) field.value = '';
   return updateFormatOptions();
 }
@@ -1317,9 +1349,14 @@ function updateCharacterCount() {
 function invalidFormatFields(mapping, lengthText) {
   const length = Number(lengthText);
   const fields = [];
+  const validKdf = ['HKDF-SHA-512', 'HKDF-SHA3-512', 'BLAKE3'].includes(getElement('kdfSelect').value);
+  if (!['X25519', 'X448', 'P-384', 'P-521'].includes(getElement('classicalSelect').value)) fields.push('classicalSelect');
+  if (!['ML-KEM-768', 'ML-KEM-1024'].includes(getElement('pqSelect').value)) fields.push('pqSelect');
   if (!Object.hasOwn(ALPHABETS, mapping)) fields.push('alphabetSelect');
+  if (!validKdf) fields.push('kdfSelect');
   if (!/^[1-9]\d*$/.test(lengthText) || !Number.isSafeInteger(length) ||
-      (Object.hasOwn(ALPHABETS, mapping) && length > getDefaultCharacterCount(mapping))) fields.push('maxLength');
+      (validKdf && Object.hasOwn(ALPHABETS, mapping) &&
+       getMaximumCharacterCount(mapping) !== null && length > getMaximumCharacterCount(mapping))) fields.push('maxLength');
   return fields;
 }
 
@@ -1327,7 +1364,15 @@ function validateFormatOptions(mapping, lengthText) {
   if (invalidFormatFields(mapping, lengthText).length) {
     throw localizedError('invalidFormatOptions');
   }
-  return { mapping, length: Number(lengthText) };
+  const classical = getElement('classicalSelect').value;
+  const pq = getElement('pqSelect').value;
+  const kdf = getElement('kdfSelect').value;
+  if (!['X25519', 'X448', 'P-384', 'P-521'].includes(classical) ||
+      !['ML-KEM-768', 'ML-KEM-1024'].includes(pq) ||
+      !['HKDF-SHA-512', 'HKDF-SHA3-512', 'BLAKE3'].includes(kdf)) {
+    throw localizedError('invalidFormatOptions');
+  }
+  return { mapping, length: Number(lengthText), classical, pq, kdf };
 }
 
 function getFormatOptions() {
@@ -1354,9 +1399,14 @@ function refreshOptionsPreview() {
     updatePreviewStatus();
     return;
   }
-  let bytes;
   try {
-    bytes = crypto.getRandomValues(new Uint8Array(CryptoAPI.SHARED_SECRET_BYTES));
+    const bytes = CryptoAPI.getSecureRandomValues(new Uint8Array(32));
+    try {
+      displayElement('secretPreview',
+        CryptoAPI.sampleSharedSecret('BLAKE3', bytes, ALPHABETS[options.mapping], options.length));
+    } finally {
+      bytes.fill(0);
+    }
   } catch (error) {
     console.error('Error generating preview:', error);
     clearElementById('secretPreview');
@@ -1364,7 +1414,6 @@ function refreshOptionsPreview() {
     updatePreviewStatus();
     return;
   }
-  displaySecret('secretPreview', bytes, options.mapping, options.length);
   if (localizedErrors.get('options-hint')?.translationKey === 'previewFailed') {
     hideErrorBox('options-hint');
   }
@@ -1398,20 +1447,25 @@ function updateFormatOptions() {
 
 function applyOptionsFromUrl() {
   const params = new URLSearchParams(location.search);
-  if (!params.has('mapping') && !params.has('length')) return false;
+  const names = ['classical', 'pq', 'kdf', 'mapping', 'length'];
+  if (!names.some((name) => params.has(name))) return false;
   try {
-    if (params.getAll('mapping').length > 1 || params.getAll('length').length > 1) {
+    if (names.some((name) => params.getAll(name).length > 1)) {
+      throw localizedError('invalidFormatOptions');
+    }
+    for (const [name, id] of [['classical', 'classicalSelect'], ['pq', 'pqSelect'], ['kdf', 'kdfSelect']]) {
+      if (params.has(name)) getElement(id).value = params.get(name);
+    }
+    if (!getElement('classicalSelect').value || !getElement('pqSelect').value || !getElement('kdfSelect').value) {
       throw localizedError('invalidFormatOptions');
     }
     const mapping = params.has('mapping') ? params.get('mapping') : getElement('alphabetSelect').value;
-    const length = params.has('length') ? params.get('length')
-      : Object.hasOwn(ALPHABETS, mapping) ? String(getDefaultCharacterCount(mapping)) : '';
+    const length = params.has('length') ? params.get('length') : getElement('maxLength').value;
     const options = validateFormatOptions(mapping, length);
     getElement('alphabetSelect').value = options.mapping;
     getElement('maxLength').value = String(options.length);
-    lengthManuallyChosen = params.has('length');
     updateCharacterCountBounds();
-    return params.has('mapping') && params.has('length');
+    return names.every((name) => params.has(name));
   } catch (error) {
     if (error.translationKey !== 'invalidFormatOptions') throw error;
     getElement('alphabetSelect').value = '';
@@ -1426,6 +1480,9 @@ function getOptionsLink(options) {
   url.password = '';
   url.search = '';
   url.hash = '';
+  url.searchParams.set('classical', options.classical);
+  url.searchParams.set('pq', options.pq);
+  url.searchParams.set('kdf', options.kdf);
   url.searchParams.set('mapping', options.mapping);
   url.searchParams.set('length', String(options.length));
   return url.href;
@@ -1499,6 +1556,7 @@ async function shareNatively(data) {
 function updateOptionsShareUI() {
   const optionsLocked = appState.locks.optionsLocked || appState.completed.has(0);
   getElement('optionsFields').disabled = optionsLocked;
+  getElement('outputOptionsFields').disabled = optionsLocked;
   getElement('maxLength').readOnly = optionsLocked;
   const linkReason = getShareRestriction({ url: location.href });
   const bundleReason = getShareRestriction({ text: getValue('myPublicBundleOut') || 'Public Bundle' });
@@ -1683,6 +1741,8 @@ async function copyOptionsLink(btn) {
 function matchesCurrentOptions(options) {
   const length = getValue('maxLength');
   return getValue('alphabetSelect') === options.mapping &&
+    getValue('classicalSelect') === options.classical && getValue('pqSelect') === options.pq &&
+    getValue('kdfSelect') === options.kdf &&
     /^\d+$/.test(length) && Number(length) === options.length;
 }
 
@@ -1737,45 +1797,6 @@ async function pastePeerInput(fieldId) {
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-function formatSharedSecret(bytes, format, maxLength) {
-  if (!Object.hasOwn(ALPHABETS, format)) {
-    throw new Error(`Unsupported character mapping: ${format}`);
-  }
-  if (maxLength !== undefined && (!Number.isSafeInteger(maxLength) || maxLength < 1 ||
-      maxLength > getDefaultCharacterCount(format))) {
-    throw localizedError('invalidFormatOptions');
-  }
-
-  let encoded;
-  if (format === 'hex') {
-    encoded = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-  } else if (format === 'base64url') {
-    encoded = CryptoAPI.encodeBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  } else {
-    const alphabet = ALPHABETS[format];
-    const base = BigInt(alphabet.length);
-    let value = 0n;
-    for (const byte of bytes) value = (value << 8n) | BigInt(byte);
-    encoded = '';
-    while (value > 0n) {
-      encoded = alphabet[Number(value % base)] + encoded;
-      value /= base;
-    }
-    for (const byte of bytes) {
-      if (byte !== 0) break;
-      encoded = alphabet[0] + encoded;
-    }
-  }
-
-  if (maxLength !== undefined && maxLength < encoded.length) {
-    // The leading digits of a base-X number can have a smaller range.
-    return format === 'hex' || format === 'base64url'
-      ? encoded.slice(0, maxLength)
-      : encoded.slice(-maxLength);
-  }
-  return encoded;
-}
-
 // ============================================================================
 // 9. UTILITY HELPERS
 // ============================================================================
@@ -1798,15 +1819,6 @@ function getOutputText(id) {
 function getValue(id) {
   const el = getElement(id);
   return el ? (el.value || el.textContent || '') : '';
-}
-
-function displaySecret(id, bytes, mapping, length) {
-  const full = formatSharedSecret(bytes, mapping);
-  const encoded = formatSharedSecret(bytes, mapping, length);
-  const field = getElement(id);
-  if (encoded === full) field.dataset.encodedBits = String(bytes.length * 8);
-  else delete field.dataset.encodedBits;
-  displayElement(id, encoded);
 }
 
 function updateOutputCount(id) {
@@ -1836,12 +1848,8 @@ function updateOutputCount(id) {
         counter.textContent = t('invalidEncodingLength', { characters });
         return;
       }
-      const exact = count === 0 || Object.hasOwn(el.dataset, 'encodedBits') ||
-        mapping === 'hex' || mapping === 'base64url';
-      const bits = Object.hasOwn(el.dataset, 'encodedBits')
-        ? Number(el.dataset.encodedBits)
-        : Math.min(CryptoAPI.SHARED_SECRET_BYTES * 8,
-          count * Math.log2(ALPHABETS[mapping].length));
+      const exact = count === 0 || mapping === 'hex' || mapping === 'base64url';
+      const bits = count * Math.log2(ALPHABETS[mapping].length);
       counter.textContent = t('secretLength', {
         characters, bytes: `${exact ? '' : '~'}${t(bits === 8 ? 'byteCountOne' : 'byteCount', {
           count: new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(bits / 8),
@@ -1858,6 +1866,9 @@ function updateOutputCount(id) {
 }
 
 function updateFieldDescriptions() {
+  document.querySelectorAll('[data-algorithm-selection-for]').forEach((el) => {
+    el.textContent = getElement(el.dataset.algorithmSelectionFor).selectedOptions[0]?.textContent ?? '';
+  });
   const selector = getElement('alphabetSelect');
   const valid = Object.hasOwn(ALPHABETS, selector.value);
   const mapping = valid ? selector.selectedOptions[0].textContent.split(' · ')[0] : '';
@@ -1865,12 +1876,22 @@ function updateFieldDescriptions() {
     const preview = el.dataset.secretDescriptionFor === 'secretPreview';
     el.textContent = valid
       ? t(preview ? 'previewDataDescription' : 'secretDataDescription',
-        { mapping })
+        { mapping, kdf: getElement('kdfSelect').value })
       : t(preview ? 'invalidPreviewDataDescription' : 'invalidSecretDataDescription');
   });
   const previewNotice = getElement('previewNotice');
   previewNotice.textContent = t(valid ? 'previewNotice' : 'invalidPreviewNotice', { mapping });
   getElement('previewSecretLabel').closest('label').title = previewNotice.textContent;
+  document.querySelectorAll('[data-selected-pq]').forEach((el) => { el.textContent = getElement('pqSelect').value; });
+  document.querySelectorAll('[data-selected-classical]').forEach((el) => { el.textContent = getElement('classicalSelect').value; });
+  for (const [id, text] of [
+    ['myPublicKeyPQOut', `${getElement('pqSelect').value} · Base64`],
+    ['myPublicKeyXOut', `${getElement('classicalSelect').value} · Base64`],
+    ['myCiphertextOut', `${getElement('pqSelect').value} · Base64`],
+    ['peerCiphertextIn', `${getElement('pqSelect').value} · Base64`],
+  ]) {
+    getElement(id).closest('[data-control]').querySelector('.field-description').textContent = text;
+  }
 }
 
 function updateOutputCounts() {
@@ -2008,14 +2029,13 @@ document.addEventListener('DOMContentLoaded', () => {
   );
   initializeNotices();
   const characterCount = getElement('maxLength');
-  characterCount.value = String(getDefaultCharacterCount(getElement('alphabetSelect').value));
+  characterCount.value = '64';
   characterCount.addEventListener('beforeinput', (event) => {
     if (event.data && /^0+$/.test(event.data) && characterCount.value === '') {
       event.preventDefault();
       updateCharacterCount();
     }
   });
-  document.body.style.setProperty('--secret-hex-characters', String(CryptoAPI.SHARED_SECRET_BYTES * 2));
   document.querySelectorAll('#step-1 textarea, #step-2 textarea, #step-3 textarea')
     .forEach((el) => { el.value = ''; });
   updateOutputCounts();
@@ -2031,7 +2051,9 @@ document.addEventListener('DOMContentLoaded', () => {
   initialOptions = {
     mapping: getElement('alphabetSelect').value,
     length: getElement('maxLength').value,
-    lengthManuallyChosen,
+    classical: getElement('classicalSelect').value,
+    pq: getElement('pqSelect').value,
+    kdf: getElement('kdfSelect').value,
     invalidLink: localizedErrors.get('options-hint')?.translationKey === 'invalidOptionsLink',
     linkLocked,
   };

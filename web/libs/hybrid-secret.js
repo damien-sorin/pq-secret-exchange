@@ -1,35 +1,73 @@
-// This protocol's output length is fixed; changing it affects interoperability.
-const SHARED_SECRET_BYTES = 32;
+const SAS_MATERIAL_BYTES = 32;
+
+function sampleSharedSecret(algorithm, key, alphabet, length) {
+  if (typeof alphabet !== 'string' || alphabet.length < 2 ||
+      new Set(alphabet).size !== alphabet.length ||
+      !Number.isSafeInteger(length) || length < 1) {
+    throw new Error('Invalid output alphabet or length');
+  }
+  const base = BigInt(alphabet.length);
+  const range = base ** BigInt(length);
+  const bits = (range - 1n).toString(2).length;
+  const byteLength = Math.ceil(bits / 8);
+  const maximum = KeyDerivation.maxBytes(algorithm);
+  if (maximum !== null && byteLength > maximum) throw new Error('KDF output limit exceeded');
+  for (let counter = 0; counter < 128; counter++) {
+    const bytes = KeyDerivation.expand(algorithm, key,
+      `PQ-Secret-Exchange v2 output ${counter}`, byteLength);
+    try {
+      bytes[0] &= 255 >>> (byteLength * 8 - bits);
+      let value = BigInt(`0x${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`);
+      if (value >= range) continue;
+      const chars = new Array(length);
+      for (let i = length - 1; i >= 0; i--) {
+        chars[i] = alphabet[Number(value % base)];
+        value /= base;
+      }
+      return chars.join('');
+    } finally {
+      bytes.fill(0);
+    }
+  }
+  const error = new Error('Unable to generate uniformly distributed output after 128 attempts');
+  error.code = 'OUTPUT_SAMPLING_EXHAUSTED';
+  throw error;
+}
 
 async function deriveHybridSecrets(params) {
   const {
     pqSharedSecretA, pqSharedSecretB, classicalSharedSecret,
-    publicBundleA, publicBundleB, ciphertextA, ciphertextB
+    publicBundleA, publicBundleB, ciphertextA, ciphertextB,
+    classical, pq, kdf, alphabet, length
   } = params;
-  for (const [value, length] of [
-    [pqSharedSecretA, 32], [pqSharedSecretB, 32], [classicalSharedSecret, 32],
-    [publicBundleA, 1632], [publicBundleB, 1632],
-    [ciphertextA, 1568], [ciphertextB, 1568]
+  const classicalLength = ClassicalECDH.getConstants(classical).sharedSecretSize;
+  const pqConstants = PostQuantumKEM.getConstants(pq);
+  const bundleLength = 36 + pqConstants.publicKeySize + ClassicalECDH.getConstants(classical).publicKeySize + 32;
+  for (const [value, expected] of [
+    [pqSharedSecretA, 32], [pqSharedSecretB, 32], [classicalSharedSecret, classicalLength],
+    [publicBundleA, bundleLength], [publicBundleB, bundleLength],
+    [ciphertextA, pqConstants.ciphertextSize], [ciphertextB, pqConstants.ciphertextSize]
   ]) {
-    if (!value || value.length !== length) throw new Error('Invalid hybrid derivation input length');
+    if (!ArrayBuffer.isView(value) || Object.prototype.toString.call(value) !== '[object Uint8Array]' ||
+        value.length !== expected) {
+      throw new Error('Invalid hybrid derivation input length');
+    }
   }
-
   const encoder = new TextEncoder();
   const transcript = concatBytes(
-    encoder.encode('PQ-Secret-Exchange-HKDF-SHA512-v1'),
+    encoder.encode('PQ-Secret-Exchange-v2'),
     publicBundleA, publicBundleB, ciphertextA, ciphertextB
   );
   const ikm = concatBytes(pqSharedSecretA, pqSharedSecretB, classicalSharedSecret);
-  let prk;
+  let key;
   try {
-    const salt = new Uint8Array(await crypto.subtle.digest('SHA-512', transcript));
-    prk = HKDF_SHA512.extract(ikm, salt);
+    key = KeyDerivation.extract(kdf, ikm, sha3_512(transcript));
     return {
-      secret: HKDF_SHA512.expand(prk, encoder.encode('shared-secret'), SHARED_SECRET_BYTES),
-      sasMaterial: HKDF_SHA512.expand(prk, encoder.encode('sas'), SHARED_SECRET_BYTES)
+      secret: sampleSharedSecret(kdf, key, alphabet, length),
+      sasMaterial: KeyDerivation.expand(kdf, key, 'PQ-Secret-Exchange v2 sas', SAS_MATERIAL_BYTES)
     };
   } finally {
     ikm.fill(0);
-    if (prk) prk.fill(0);
+    if (key) key.fill(0);
   }
 }

@@ -6,7 +6,7 @@ The [release ZIP](https://github.com/damien-sorin/pq-secret-exchange/releases)
 contains the complete static website and third-party licenses. Extract it to a
 static web server; no application server or Node.js is needed at runtime.
 Use HTTPS for network hosting, or localhost for local development.
-Links with both valid exchange options start the exchange automatically and
+Links with all five valid exchange options start the exchange automatically and
 keep those options locked. Incomplete links still require a manual start.
 Configuration links, fixed public bundles, and encrypted partial secrets can be
 copied or shared through the browser's native share dialog. Unsupported share
@@ -19,8 +19,13 @@ partner input is valid. Step 2 generates the partial secret when Continue is pre
 Step 3 calculates the shared secret in the background as soon as possible, without
 navigating away. Continue remains visible but disabled until calculation succeeds,
 then opens step 4. After a calculation failure, Continue allows retrying it.
-Step 1 places the independently generated secret preview in an expandable
-status box, which reports when the preview is running, stopped, or unavailable.
+Step 1 groups cryptography in an initially collapsed box and output in an
+always-open box. The output box contains the independently generated secret
+preview and reports when it is running, stopped, or unavailable.
+Algorithm choices show approximate classical ECC strengths and NIST PQC
+categories with their AES benchmarks; these are not guarantees for the exchange.
+KDF strength depends on its input and output rather than a fixed bit count.
+Steps 2 and 3 place the partner input in a separate, always-open status box.
 Completion uses separate centered cards: a green result card with a short
 success heading and a blue SAS information card. Decorative key and code icons
 sit beside their centered headings in both cards. The secret is masked by default; the eye button reveals or hides
@@ -135,14 +140,16 @@ An expanded box also shows its complete summary when it was truncated.
 When changing steps, focus moves to the new step heading rather than opening a
 mobile keyboard; transitions within the same step do not move focus.
 
-The character-count default and upper limit are calculated from the 32-byte
-derived secret and the selected alphabet: ASCII94 and Base85 use 40, Base62
-and Base64url 43, Base58 44, and hexadecimal 64. For variable-length base-X
-encodings, this is the smallest maximum that can represent every possible
-secret. Shorter encodings remain unpadded. A manually chosen count is retained
-when changing mappings if it is still valid; otherwise the new default is used.
-Only positive whole numbers up to this limit are accepted, including in links.
-Zero means no characters and is invalid. Longer output is not supported yet.
+The default configuration is X448, ML-KEM-1024, HKDF-SHA3-512 and 64 ASCII94
+characters. X25519, P-384 and P-521; ML-KEM-768; HKDF-SHA-512 and BLAKE3 KDF
+are also available. Both parties must select the same cryptographic and output
+options. A mismatched configuration digest in a public bundle is rejected.
+The default output length is 64 characters. A chosen length is retained when
+changing alphabets; invalid values must be corrected explicitly. HKDF permits
+at most 16,320 bytes per expansion, so the character limit depends on the
+alphabet. BLAKE3 has no fixed KDF output limit, but browser memory and execution
+time still apply. The limit is shown in the length field's tooltip.
+The displayed alphabet capacity is not a guarantee of entropy or security strength.
 
 Exchange data fields share a top-left label and a top-right data description,
 without additional generation or lock-status captions.
@@ -150,17 +157,16 @@ Field labels remain on one line and use an ellipsis when space is limited;
 hovering over a label shows its complete localized text.
 The secret-preview label instead explains the currently selected mapping in its tooltip.
 The preview describes random bits and the selected mapping; the derived secret
-describes HKDF-SHA-512 and the mapping. Public bundles describe their components as
-`ML-KEM-1024|X25519|Nonce · Base64`. Both encrypted partial-secret fields use
-`ML-KEM-1024 · Base64`.
+describes the selected KDF and mapping. Public bundles contain a configuration
+digest, public keys and nonce; encrypted partial-secret fields identify the
+selected ML-KEM variant.
 Their lengths are shown at the bottom right; exchange and final-secret copy
 actions are in the step footers. On narrow screens, field descriptions move
 below the full-width labels to avoid unnecessarily truncating them.
 Base64 fields show decoded bytes followed by text characters, including
 input fields. These byte counts are data sizes, not security-strength estimates.
-Secret fields show actual data bytes for complete encodings. Truncated hex/Base64url
-convert their exact bit counts to bytes, including fractional bytes. Other truncated
-mappings show theoretical alphabet capacity prefixed with `~` and capped at 32 bytes.
+Secret fields show theoretical alphabet capacity in bytes, including fractional
+bytes; non-power-of-two alphabets are marked with `~`.
 Values are rounded to at most one localized decimal place, without trailing zeroes.
 Hovering over an approximate count explains that it is theoretical capacity, not
 an actual file size or security strength. The character count follows the byte
@@ -175,19 +181,31 @@ gaps within notice stacks, and separated action footers with compact buttons.
 
 ## Hybrid derivation
 
-The public bundles are ordered lexicographically by their bytes; ciphertexts
-break ties. Each ordered ML-KEM secret and ciphertext belongs to the recipient
-of that ciphertext. The SHA-512 salt hashes the UTF-8 label
-`PQ-Secret-Exchange-HKDF-SHA512-v1`, followed by the two ordered 1632-byte
-public bundles and the two corresponding 1568-byte ciphertexts. Nonces are
-already included in the public bundles.
+The version 2 public bundle is Base64 of `PQS2`, SHA3-256 of the UTF-8 JSON
+array `[classical, pq, kdf, mapping, length]`, the selected ML-KEM public key,
+the selected classical public key and a 32-byte nonce. Both parties reject a
+bundle whose configuration digest differs from their own. Bundles are ordered
+lexicographically; ciphertexts break ties. Each ordered ML-KEM secret and
+ciphertext belongs to the recipient of that ciphertext.
 
-HKDF-SHA-512 extracts from the concatenation of the two ordered 32-byte ML-KEM
-secrets and the 32-byte X25519 secret. HKDF-Expand derives two separate 32-byte
-values using the UTF-8 info strings `shared-secret` and `sas`. The former is
-the raw shared secret; the first eight bytes of the latter map to the SAS
-letters using each byte modulo 26. This derivation is not compatible with
-earlier alpha versions and is an application-specific protocol.
+The transcript is the UTF-8 label `PQ-Secret-Exchange-v2`, the two ordered
+bundles and their corresponding ciphertexts. Its SHA3-512 digest is the salt
+for HKDF extraction from the two ordered ML-KEM secrets and the classical
+ECDH secret. P-384 and P-521 contribute the shared point's x-coordinate.
+For BLAKE3 KDF, the root is BLAKE3 in derive-key mode over `salt || IKM`,
+with context `PQ-Secret-Exchange v2 root key`.
+
+The chosen KDF derives output candidates using the distinct labels
+`PQ-Secret-Exchange v2 output 0` through `... 127`, and a separate SAS value
+using `PQ-Secret-Exchange v2 sas`. A candidate has enough bits for the selected
+alphabet and length. Values outside the alphabet's exact range are rejected;
+the first accepted value is converted to the specified number of characters.
+Exhausting all 128 attempts is reported as an error. For HKDF each attempt is a
+separate expansion subject to the 16,320-byte limit. For BLAKE3 each label is
+the derive-key context and the root is the input key material. The first eight
+bytes of the separate SAS value map to letters using each byte modulo 26.
+This is an application-specific, experimental protocol; it is not compatible
+with previous alpha versions and has not been independently audited.
 
 ## Develop
 
@@ -205,8 +223,8 @@ npm run build --prefix build/noble-post-quantum
 ```
 
 The bundles and their licenses are generated in `libs/ext/` and are not
-checked in. ML-KEM, X25519, SHA-3/SHAKE and HKDF use the bundled Noble
-implementations; the SHA-512 transcript digest uses Web Crypto. The entropy
+checked in. ML-KEM, the classical curves, SHA-3/SHAKE, HKDF and BLAKE3 use
+the bundled Noble implementations. The entropy
 pool and protocol orchestration remain application-specific. To serve the
 application locally from `web`, for example with Python:
 
@@ -217,6 +235,10 @@ python -m http.server 8000
 Open [the application](http://localhost:8000/) or
 [the browser tests](http://localhost:8000/tests/public-bundle.html). The test
 page reports whether the tests passed or failed.
+The [cryptography configuration tests](tests/crypto-configuration.html) exercise
+all 24 algorithm combinations, the output limits and retries, replaceable
+Base64 and secure-random providers, configuration links and a 3,000-character
+two-party exchange.
 The [notice integration tests](tests/notices-tests.html) trigger every registered
 message in every allowed step through application inputs and handlers, with
 controlled browser/cryptographic failures where required. Each scenario loads a
@@ -229,6 +251,44 @@ require a real local-file context. Each run explicitly reports cases requiring
 the other context. File tests require same-origin access to local iframes.
 Defensive handlers are also invoked with missing outputs or failed generation.
 Expected injected failures are logged by the application.
+
+### Selecting tests
+
+Each test page lists its categories as links. Without a `category` parameter it
+runs all categories. Select several with a comma-separated value or repeated
+parameters, for example
+[`public-bundle.html?category=configuration,layout`](tests/public-bundle.html?category=configuration,layout).
+Unknown or empty categories fail explicitly. The browser `workflow` category
+also runs the `configuration` checks because it builds on their application
+state. The workflow tests involving keyboard focus require the test tab to be
+in the foreground.
+
+Choose categories based on the affected behavior, including dependent behavior
+when a shared component changes:
+
+| Change | Browser regression (`public-bundle.html`) | Other tests |
+| --- | --- | --- |
+| Configuration UI or preview | `configuration`, `layout` | Crypto `defaults`, `links` if defaults or links change; notices `configuration` for messages |
+| Shared layout, output sizing or controls | `layout`, `workflow`, `completion`, `gallery` as affected | Relevant notice steps when their layout changes |
+| Public bundle, ciphertext, exchange or reset flow | `workflow`, `happy-path`, `comparisons` | Crypto `matrix`, `two-party`, `mismatch`; notices `bundle`, `ciphertext` |
+| Copy, paste or native sharing | `clipboard`, `sharing`, `configuration-sharing`, `exchange-notices` as affected | Notice steps containing the changed actions |
+| Completion, result or verification display | `completion`, `happy-path` | Notices `completion` |
+| Messages or translations | `exchange-notices`, `gallery`, and affected UI categories | Affected notice steps in both URL contexts |
+| Algorithm wrappers or primitives | `primitives`, `happy-path` | Crypto `hkdf`, `matrix`, `two-party` as affected |
+| Base64 or secure-random provider | `primitives`, `happy-path` | Crypto `platform`, `two-party`; notices `configuration` for preview errors |
+| Output alphabet, length, KDF or sampling | `configuration`, `layout`, `workflow` | Crypto `output-limits`, `retries`, `long-output`, `matrix`, `two-party` as affected |
+| Configuration links or locking | `configuration`, `configuration-sharing` | Crypto `defaults`, `links`, `mismatch`; notices `configuration` |
+| Test-category selection | Relevant test pages and categories | [Selection tests](tests/test-selection-tests.html), plus all-category runs |
+
+The browser regression additionally has standalone `sharing`, `clipboard`,
+`exchange-notices`, `comparisons`, `configuration-sharing`, `completion`,
+`happy-path`, and `gallery` categories. Crypto categories also include `hkdf`,
+`retries`, and `long-output`; notice categories are `configuration`, `bundle`,
+`ciphertext`, and `completion`. A selected notice category still reports
+scenarios requiring the other URL context. Run both contexts when those
+scenarios are relevant. For cross-cutting changes, run all three pages without
+a category filter.
+
 For text and design review, open [the notice gallery](reviews/notices.html).
 It shows every message variant in its application step, with language selection
 and controls to expand or collapse all boxes. Its data is illustrative; it uses
@@ -244,6 +304,17 @@ dependencies, so it can also be opened directly from the filesystem.
 - [`notices.js`](notices.js): shared notice registry, rendering, and field associations.
 - [`libs/`](libs/): cryptographic API, implementations, and generated
   third-party bundles.
+- `libs/capi-*.js`: application-owned wrappers for external cryptographic
+  algorithms. `capi-ecdh.js` covers the supported elliptic-curve exchanges;
+  `capi-sha2.js` and `capi-sha3.js` provide hash implementations;
+  `capi-hkdf.js` and `capi-blake3-kdf.js` wrap the KDFs, while `kdf.js`
+  selects between them. The current HKDF backend requires hash providers
+  compatible with Noble's synchronous streaming hash interface.
+- `libs/api-base64.js` wraps the browser's Base64 API; `encoding.js` exposes
+  encoding and byte utilities. `capi-random.js` wraps the secure browser random
+  source used by `entropy.js` and the application. Replacements must preserve
+  the Base64 format and provide cryptographically secure randomness.
+- [`libs/ext/`](libs/ext/): generated third-party bundles and licenses.
 - [`build/`](build/): independent dependency builds and lockfiles.
 - [`tests/`](tests/): browser-based functional tests.
 - [`reviews/`](reviews/): standalone text and design review pages.

@@ -9,6 +9,7 @@
 </head>
 <body>
   <h1>Notice integration tests</h1>
+  <ul id="testCategories"></ul>
   <p>Triggers registered messages in the real application through input, exchange,
     reset, clipboard, and sharing handlers. Cryptographic and browser failures are injected
     where needed. Messages are never inserted directly by the tests.</p>
@@ -24,6 +25,7 @@
   <iframe id="application" title="Application under test"></iframe>
   <script src="../translations.js?v=4.61"></script>
   <script src="../notices.js?v=1.18"></script>
+  <script src="test-selection.js"></script>
   <script src="notices-tests.js"></script>
 </body>
 </html>

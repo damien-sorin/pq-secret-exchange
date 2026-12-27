@@ -39,6 +39,7 @@ const NOTICE_DEFINITIONS = {
   keyNotReady: { kind: 'error', steps: ['step-1'] },
   peerKeyRequired: { kind: 'error', steps: ['step-1'] },
   invalidBundleFormat: { kind: 'error', steps: ['step-1'] },
+  configurationMismatch: { kind: 'error', steps: ['step-1'] },
   ciphertextGenerationError: { kind: 'error', steps: ['step-1', 'step-2'] },
   copyEmpty: { kind: 'error', steps: ['step-1', 'step-2', 'step-3'] },
   noticeUnexpected: {
@@ -56,6 +57,7 @@ const NOTICE_DEFINITIONS = {
   ciphertextNotReady: { kind: 'error', steps: ['step-2'] },
   peerCiphertextRequired: { kind: 'error', steps: ['step-2'] },
   invalidCiphertextFormat: { kind: 'error', steps: ['step-2'] },
+  outputSamplingFailed: { kind: 'error', steps: ['step-2'] },
   invalidCiphertextLength: {
     kind: 'error', steps: ['step-2'], sampleParams: { actual: 1567, expected: 1568 },
   },

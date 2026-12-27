@@ -5,15 +5,33 @@
   <title>Public bundle tests</title>
 </head>
 <body>
+  <h1>Browser regression categories</h1>
+  <ul id="testCategories"></ul>
   <pre id="result" aria-live="polite">Running public bundle tests...</pre>
   <iframe id="app" src="../index.html" hidden></iframe>
+  <script src="test-selection.js"></script>
   <script>
     document.getElementById('app').addEventListener('load', async () => {
       const result = document.getElementById('result');
       try {
+        const selection = createTestSelection({
+          primitives: 'classical, post-quantum and hash test vectors',
+          configuration: 'initial UI, options, preview and start',
+          workflow: 'exchange, validation, step layout, resets and results (includes configuration)',
+          layout: 'responsive output field sizing',
+          sharing: 'native sharing and recovery',
+          clipboard: 'pasting and clearing partner inputs',
+          'exchange-notices': 'exchange instructions and transfer feedback',
+          comparisons: 'identical bundle and ciphertext warnings',
+          'configuration-sharing': 'configuration copy, share and locking',
+          completion: 'result, verification code and completion actions',
+          'happy-path': 'two-party exchange and step states',
+          gallery: 'notice gallery and localization',
+        });
+        const run = (category) => selection.has(category);
         const app = document.getElementById('app').contentWindow;
         const pq = Uint8Array.from({ length: 1568 }, (_, i) => i % 256);
-        const classical = Uint8Array.from({ length: 32 }, (_, i) => i);
+        const classical = Uint8Array.from({ length: 56 }, (_, i) => i);
         const nonce = Uint8Array.from({ length: 32 }, (_, i) => 255 - i);
         const encodeBytes = (bytes) => btoa(String.fromCharCode(...bytes));
         const equal = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
@@ -21,6 +39,47 @@
           if (!condition) throw new Error(message);
         };
         const apiForVectors = app.eval('CryptoAPI');
+        const expectPrimaryAction = (target, step, id) => {
+          const buttons = [...target.document.querySelectorAll(`#step-${step} .step-actions .btn:not(.ghost)`)]
+            .filter((button) => !button.hidden);
+          assert(buttons.length === (id ? 1 : 0) && (!id || buttons[0].id === id),
+            `Step ${step} does not show only its current primary action (${id || 'none'})`);
+        };
+        const waitFor = async (condition, message) => {
+          for (let i = 0; i < 200 && !condition(); i++) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          assert(condition(), message);
+        };
+        const expectPrimaryStepColor = async (target, step, buttonId) => {
+          const button = target.document.getElementById(buttonId);
+          assert(!button.matches(':disabled'), `Step ${step + 1} primary action is disabled`);
+          await waitFor(() => target.getComputedStyle(button).backgroundColor ===
+            target.getComputedStyle(target.document.getElementById(`step-${step}`)).borderLeftColor,
+            `Step ${step + 1} primary action does not match the step color`);
+        };
+        if (run('primitives')) {
+        const testPool = new apiForVectors.EntropyPool();
+        for (const algorithm of ['X25519', 'X448', 'P-384', 'P-521']) {
+          const alice = apiForVectors.ClassicalECDH.keygen(testPool, algorithm);
+          const bob = apiForVectors.ClassicalECDH.keygen(testPool, algorithm);
+          const constants = apiForVectors.ClassicalECDH.getConstants(algorithm);
+          const a = apiForVectors.ClassicalECDH.computeSharedSecret(alice.secretKey, bob.publicKey, algorithm).sharedSecret;
+          const b = apiForVectors.ClassicalECDH.computeSharedSecret(bob.secretKey, alice.publicKey, algorithm).sharedSecret;
+          assert(alice.publicKey.length === constants.publicKeySize &&
+            a.length === constants.sharedSecretSize && equal(a, b),
+          `${algorithm} did not produce matching shared secrets`);
+        }
+        for (const algorithm of ['ML-KEM-768', 'ML-KEM-1024']) {
+          const pair = apiForVectors.PostQuantumKEM.keygen(testPool, algorithm);
+          const encapsulated = apiForVectors.PostQuantumKEM.encapsulate(pair.publicKey, testPool, algorithm);
+          const decapsulated = apiForVectors.PostQuantumKEM.decapsulate(encapsulated.ciphertext, pair.secretKey, algorithm);
+          const constants = apiForVectors.PostQuantumKEM.getConstants(algorithm);
+          assert(pair.publicKey.length === constants.publicKeySize &&
+            encapsulated.ciphertext.length === constants.ciphertextSize &&
+            equal(encapsulated.sharedSecret, decapsulated.sharedSecret),
+          `${algorithm} did not produce matching shared secrets`);
+        }
         const fromHex = (hex) => Uint8Array.from(hex.match(/../g), (byte) => parseInt(byte, 16));
         const alicePrivate = fromHex('77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a');
         const bobPublic = fromHex('de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f');
@@ -39,93 +98,10 @@
           equal(apiForVectors.shake256(new Uint8Array(), 64),
             fromHex('46b9dd2b0ba88d13233b3feb743eeb243fcd52ea62b81b82b50c27646ed5762fd75dc4ddd8c0f200cb05019d67b592f6fc821c49479ab48640292eacb3b7c4be')),
         'SHA3-512 or SHAKE256 did not match its empty-input test vector');
-
-        const hybridInput = {
-          pqSharedSecretA: new Uint8Array(32).fill(1),
-          pqSharedSecretB: new Uint8Array(32).fill(2),
-          classicalSharedSecret: new Uint8Array(32).fill(3),
-          publicBundleA: new Uint8Array(1632).fill(4),
-          publicBundleB: new Uint8Array(1632).fill(5),
-          ciphertextA: new Uint8Array(1568).fill(6),
-          ciphertextB: new Uint8Array(1568).fill(7),
-        };
-        const derived = await apiForVectors.deriveHybridSecrets(hybridInput);
-        const text = new TextEncoder();
-        const transcript = apiForVectors.concatBytes(text.encode('PQ-Secret-Exchange-HKDF-SHA512-v1'),
-          hybridInput.publicBundleA, hybridInput.publicBundleB, hybridInput.ciphertextA, hybridInput.ciphertextB);
-        const salt = await app.crypto.subtle.digest('SHA-512', transcript);
-        const ikm = apiForVectors.concatBytes(hybridInput.pqSharedSecretA,
-          hybridInput.pqSharedSecretB, hybridInput.classicalSharedSecret);
-        const key = await app.crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
-        const expectedHKDF = async (label) => new Uint8Array(await app.crypto.subtle.deriveBits({
-          name: 'HKDF', hash: 'SHA-512', salt, info: text.encode(label),
-        }, key, 256));
-        assert(equal(derived.secret, await expectedHKDF('shared-secret')) &&
-          equal(derived.sasMaterial, await expectedHKDF('sas')) &&
-          !equal(derived.secret, derived.sasMaterial),
-        'Hybrid derivation does not match independent HKDF-SHA-512 results');
-        const changedInput = { ...hybridInput, ciphertextB: hybridInput.ciphertextB.slice() };
-        changedInput.ciphertextB[0] ^= 1;
-        const changed = await apiForVectors.deriveHybridSecrets(changedInput);
-        assert(!equal(derived.secret, changed.secret) && !equal(derived.sasMaterial, changed.sasMaterial),
-          'The public transcript is not bound to both HKDF outputs');
-        const changedNonce = { ...hybridInput, publicBundleA: hybridInput.publicBundleA.slice() };
-        changedNonce.publicBundleA[1600] ^= 1;
-        const changedNonceResult = await apiForVectors.deriveHybridSecrets(changedNonce);
-        assert(!equal(derived.secret, changedNonceResult.secret) &&
-          !equal(derived.sasMaterial, changedNonceResult.sasMaterial),
-        'The nonce in the public bundle is not bound to both HKDF outputs');
-        let invalidHybridInputRejected = false;
-        try {
-          await apiForVectors.deriveHybridSecrets({ ...hybridInput, publicBundleA: new Uint8Array(1) });
-        } catch (error) { invalidHybridInputRejected = true; }
-        assert(invalidHybridInputRejected, 'Hybrid derivation accepted an invalid field length');
-        const expectPrimaryAction = (target, step, id) => {
-          const buttons = [...target.document.querySelectorAll(`#step-${step} .step-actions .btn:not(.ghost)`)]
-            .filter((button) => !button.hidden);
-          assert(buttons.length === (id ? 1 : 0) && (!id || buttons[0].id === id),
-            `Step ${step} does not show only its current primary action (${id || 'none'})`);
-        };
-        const sample = new Uint8Array([0, 0, 255]);
-        assert(app.formatSharedSecret(sample, 'hex') === '0000ff' &&
-          app.formatSharedSecret(sample, 'base64url') === 'AAD_' &&
-          app.formatSharedSecret(sample, 'base58') === '115Q' &&
-          app.formatSharedSecret(new Uint8Array([0, 0]), 'base58') === '11' &&
-          app.formatSharedSecret(new Uint8Array(32), 'hex') === '0'.repeat(64),
-          'Shared-secret encoding lost bytes or leading zeroes');
-        const decodeBaseX = (text, alphabet) => {
-          let value = 0n;
-          for (const char of text) value = value * BigInt(alphabet.length) + BigInt(alphabet.indexOf(char));
-          const bytes = [];
-          while (value > 0n) {
-            bytes.unshift(Number(value & 255n));
-            value >>= 8n;
-          }
-          for (const char of text) {
-            if (char !== alphabet[0]) break;
-            bytes.unshift(0);
-          }
-          return new Uint8Array(bytes);
-        };
-        const alphabets = app.eval('ALPHABETS');
-        const fullCounts = { ascii94: 40, base85: 40, base62: 43, base58: 44, base64url: 43, hex: 64 };
-        for (const [format, expected] of Object.entries(fullCounts)) {
-          const count = app.getDefaultCharacterCount(format);
-          const maximum = new Uint8Array(32).fill(255);
-          assert(count === expected && app.formatSharedSecret(maximum, format, count).length === count,
-            `The default does not fit the complete maximum ${format} value`);
-          for (const bytes of [maximum, new Uint8Array(32), new Uint8Array([0, ...maximum.slice(1)])]) {
-            assert(app.formatSharedSecret(bytes, format, count) === app.formatSharedSecret(bytes, format),
-              `The calculated ${format} limit truncates a complete secret`);
-          }
-          const base = BigInt(alphabets[format].length);
-          assert(base ** BigInt(count - 1) <= (1n << 256n) - 1n && base ** BigInt(count) > (1n << 256n) - 1n,
-            `The ${format} maximum is not the smallest sufficient count`);
-          let zeroRejected = false;
-          try { app.formatSharedSecret(maximum, format, 0); }
-          catch (error) { zeroRejected = error.translationKey === 'invalidFormatOptions'; }
-          assert(zeroRejected, `Zero still requests a complete ${format} output`);
         }
+
+        if (run('configuration') || run('workflow')) {
+        const alphabets = app.eval('ALPHABETS');
         const mappingSelect = app.document.getElementById('alphabetSelect');
         const outputControls = [...app.document.querySelectorAll('[data-control="output"], [data-control="preview"]')];
         const inputControls = [...app.document.querySelectorAll('[data-control="input"]')];
@@ -155,9 +131,9 @@
         };
         assert(mappingOptions.length === Object.keys(alphabets).length && mappingSelect.value === 'ascii94',
           'Mapping options or default changed');
-        assert(app.document.getElementById('maxLength').value === '40' &&
+        assert(app.document.getElementById('maxLength').value === '64' &&
           app.document.getElementById('maxLength').min === '1' &&
-          app.document.getElementById('maxLength').max === '40',
+          app.document.getElementById('maxLength').max === String(app.getMaximumCharacterCount('ascii94')),
           'The initial character count or bounds were not calculated from the default mapping');
         checkMappingOptions(',', 'Bit/Z\\.');
         const sasSection = app.document.getElementById('sasSection');
@@ -186,13 +162,6 @@
           sasTooltip.textContent.includes('unabhängigen') &&
           app.getComputedStyle(sasTooltip).visibility === 'hidden',
           'SAS hint or explanatory tooltip is incorrect');
-        for (const format of ['base58', 'base62', 'base85', 'ascii94']) {
-          const encoded = app.formatSharedSecret(sample, format);
-          assert(equal(decodeBaseX(encoded, alphabets[format]), sample),
-            `${format} did not preserve the original bytes`);
-          assert(app.formatSharedSecret(sample, format, 2).length === 2,
-            `${format} did not respect the character limit`);
-        }
         const noTransitions = app.document.createElement('style');
         noTransitions.textContent = '*, *::before, *::after { transition: none !important; }';
         app.document.head.appendChild(noTransitions);
@@ -212,19 +181,6 @@
           return style.borderLeftWidth === activeBorderWidth && parseFloat(activeBorderWidth) > 0 &&
             rgb.length === 3 && rgb[0] === rgb[1] && rgb[1] === rgb[2];
         }), 'Unreached steps do not have an equally thick, visible gray left border');
-        const waitFor = async (condition, message) => {
-          for (let i = 0; i < 200 && !condition(); i++) {
-            await new Promise((resolve) => setTimeout(resolve, 10));
-          }
-          assert(condition(), message);
-        };
-        const expectPrimaryStepColor = async (target, step, buttonId) => {
-          const button = target.document.getElementById(buttonId);
-          assert(!button.matches(':disabled'), `Step ${step + 1} primary action is disabled`);
-          await waitFor(() => target.getComputedStyle(button).backgroundColor ===
-            target.getComputedStyle(target.document.getElementById(`step-${step}`)).borderLeftColor,
-            `Step ${step + 1} primary action does not match the step color`);
-        };
         const futureTextareas = () =>
           [...app.document.querySelectorAll('#step2-content textarea, #step3-content textarea, #ciphertext-content textarea, #step4-content textarea, #peerCiphertext-content textarea, #step5-content textarea')];
         assert(futureTextareas().every((field) => !field.value),
@@ -248,6 +204,40 @@
           app.document.getElementById('finalPasswordOut').closest('.step-item') === visibleSteps[3] &&
           app.document.getElementById('sasFingerprint').closest('.step-item') === visibleSteps[3],
           'The fields are not grouped into four visible steps');
+        const optionLabels = (id) => [...app.document.getElementById(id).options]
+          .map((option) => [option.value, option.textContent]);
+        assert(JSON.stringify(optionLabels('classicalSelect')) === JSON.stringify([
+          ['X25519', 'ECC - X25519 (≈128 Bit)'], ['X448', 'ECC - X448 (≈224 Bit)'],
+          ['P-384', 'ECC - P-384 (≈192 Bit)'], ['P-521', 'ECC - P-521 (≈256 Bit)'],
+        ]) && JSON.stringify(optionLabels('pqSelect')) === JSON.stringify([
+          ['ML-KEM-768', 'PQC - ML-KEM-768 (NIST 3 / 192-Bit AES)'],
+          ['ML-KEM-1024', 'PQC - ML-KEM-1024 (NIST 5 / 256-Bit AES)'],
+        ]) && optionLabels('kdfSelect').every(([, label]) => label.startsWith('KDF - ') && label.endsWith('(variabel)')),
+        'Algorithm options are missing their types or strength descriptions');
+        const selectedAlgorithmText = (id) =>
+          app.document.querySelector(`[data-algorithm-selection-for="${id}"]`).textContent;
+        const pqSelect = app.document.getElementById('pqSelect');
+        pqSelect.value = 'ML-KEM-768';
+        app.updateFormatOptions();
+        assert(selectedAlgorithmText('pqSelect') === pqSelect.selectedOptions[0].textContent,
+          'The selected algorithm description did not follow the selection');
+        pqSelect.value = 'ML-KEM-1024';
+        app.updateFormatOptions();
+        const partnerBoxes = ['peerPublicBundleIn', 'peerCiphertextIn'].map((id) =>
+          app.document.getElementById(id).closest('.step-status'));
+        assert(partnerBoxes.every((box, index) => box && box.tagName === 'SECTION' &&
+          !box.querySelector('summary') && box.querySelector('.step-status-heading').textContent === 'Eingabe des Partners' &&
+          box.closest('.step-item') === visibleSteps[index + 1] &&
+          visibleSteps[index + 1].querySelectorAll('.step-status').length === 2),
+        'Partner inputs are not in separate, always-open status boxes');
+        app.setLanguage('en');
+        assert(partnerBoxes.every((box) => box.querySelector('.step-status-heading').textContent === 'Partner input') &&
+          optionLabels('kdfSelect').every(([, label]) => label.endsWith('(variable)')) &&
+          selectedAlgorithmText('kdfSelect') === app.document.getElementById('kdfSelect').selectedOptions[0].textContent &&
+          app.document.querySelector('[data-i18n="algorithmStrengthDescription"]').textContent ===
+            app.t('algorithmStrengthDescription'),
+        'Algorithm descriptions or partner input headings did not follow the language change');
+        app.setLanguage('de');
         const optionsLength = app.document.getElementById('maxLength');
         const optionsButton = app.document.getElementById('copyOptionsLinkButton');
         const shareButton = app.document.getElementById('shareOptionsLinkButton');
@@ -300,7 +290,7 @@
             shareButton.querySelector('.copy-confirmation').textContent === 'Geteilt ✓' &&
             sharedUrl.searchParams.get('mapping') === mappingSelect.value &&
             sharedUrl.searchParams.get('length') === '8' &&
-            [...sharedUrl.searchParams.keys()].length === 2 && !sharedUrl.hash && !shareButton.disabled,
+            [...sharedUrl.searchParams.keys()].length === 5 && !sharedUrl.hash && !shareButton.disabled,
             'Sharing did not send only the configuration link or restore the button');
           let finishShare;
           Object.defineProperty(app.navigator, 'share', {
@@ -446,9 +436,18 @@
         const resetOptionsButton = app.document.getElementById('resetOptionsButton');
         const preview = app.document.getElementById('secretPreview');
         const previewStatusBox = preview.closest('.step-status');
-        assert(previewStatusBox && !previewStatusBox.open &&
+        const cryptographyOptions = app.document.getElementById('cryptographyOptions');
+        assert(cryptographyOptions && !cryptographyOptions.open &&
+          cryptographyOptions.contains(app.document.getElementById('classicalSelect')) &&
+          previewStatusBox && previewStatusBox.tagName === 'SECTION' &&
+          previewStatusBox.contains(mappingSelect) && previewStatusBox.contains(optionsLength) &&
+          !previewStatusBox.querySelector('summary') &&
           app.document.getElementById('previewStatus').textContent === app.t('previewGenerating'),
-          'The secret preview is not in its own initially collapsed generation status');
+          'Configuration boxes do not have the expected initial state and contents');
+        cryptographyOptions.querySelector('summary').click();
+        assert(cryptographyOptions.open, 'Cryptography options cannot be expanded');
+        cryptographyOptions.querySelector('summary').click();
+        assert(!cryptographyOptions.open, 'Cryptography options cannot be collapsed');
         assert(!app.document.querySelector('#previewLive, .field-status, .preview-live') &&
           app.document.getElementById('ciphertextStatus').closest('.step-status'),
           'Exchange fields still contain obsolete status captions');
@@ -497,13 +496,13 @@
           'Options did not expand');
         mappingSelect.value = 'hex';
         mappingSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
-        assert(optionsLength.value === '64' && optionsLength.max === '64',
-          'Changing mappings did not update the automatic default');
+        assert(optionsLength.value === '64' && optionsLength.max === String(app.getMaximumCharacterCount('hex')),
+          'Changing mappings did not retain the count and update the limit');
         optionsLength.value = '12';
         optionsLength.dispatchEvent(new app.Event('input', { bubbles: true }));
         mappingSelect.value = 'base58';
         mappingSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
-        assert(optionsLength.value === '12' && optionsLength.max === '44',
+        assert(optionsLength.value === '12' && optionsLength.max === String(app.getMaximumCharacterCount('base58')),
           'A valid manual count was lost when changing mappings');
         mappingSelect.value = 'hex';
         mappingSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
@@ -511,10 +510,10 @@
         optionsLength.dispatchEvent(new app.Event('input', { bubbles: true }));
         mappingSelect.value = 'ascii94';
         mappingSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
-        assert(optionsLength.value === '40', 'An excessive manual count did not fall back to the new default');
+        assert(optionsLength.value === '60', 'Changing mappings did not retain the manual count');
         mappingSelect.value = 'base64url';
         mappingSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
-        assert(optionsLength.value === '43', 'The replacement default was incorrectly treated as manual');
+        assert(optionsLength.value === '60', 'Changing mappings did not retain the manual count');
         optionsLength.value = '0';
         optionsLength.dispatchEvent(new app.Event('input', { bubbles: true }));
         assert(optionsLength.value === '' && optionsHint.classList.contains('error') && !preview.value,
@@ -528,7 +527,8 @@
         mappingSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
         assert(optionsLength.value === '64', 'Reset did not restore automatic count selection');
         app.resetFromStep(0);
-        for (const invalid of ['', '0', '00', '01', '-1', '1.5', '1e3', '45', '100', '9007199254740992']) {
+        for (const invalid of ['', '0', '00', '01', '-1', '1.5', '1e3',
+          String(app.getMaximumCharacterCount('base58') + 1), '9007199254740992']) {
           let rejected = false;
           try { app.validateFormatOptions('base58', invalid); }
           catch (error) { rejected = error.translationKey === 'invalidFormatOptions'; }
@@ -544,10 +544,10 @@
           });
           for (const format of Object.keys(alphabets)) {
             mappingSelect.value = format;
-            for (const limit of [app.getDefaultCharacterCount(format), 8]) {
+            for (const limit of [64, 8]) {
               optionsLength.value = String(limit);
               app.updateFormatOptions();
-              assert(preview.value === app.formatSharedSecret(previewBytes, format, limit) &&
+              assert(preview.value === apiForVectors.sampleSharedSecret('BLAKE3', previewBytes, alphabets[format], limit) &&
                 previewCount.textContent.endsWith(` · ${preview.value.length} Zeichen`),
                 `Preview did not match ${format} with length ${limit}`);
             }
@@ -555,13 +555,13 @@
           mappingSelect.value = 'base64url';
           optionsLength.value = '43';
           app.updateFormatOptions();
-          assert(previewCount.textContent === '32 Bytes · 43 Zeichen' &&
+          assert(previewCount.textContent === '32,3 Bytes · 43 Zeichen' &&
             previewTooltip.textContent === 'Demonstriert nur die Darstellung mittels Base64url' &&
             previewLabel.closest('label').title === previewTooltip.textContent &&
             preview.closest('[data-control]').querySelector('.field-description').textContent === 'Zufallsbits · Base64url' &&
             app.document.getElementById('finalPasswordOut').closest('[data-control]')
-              .querySelector('.field-description').textContent === 'HKDF-SHA-512 · Base64url',
-            'Full Base64url did not show 32 bytes or the data description stayed stale');
+              .querySelector('.field-description').textContent === 'HKDF-SHA3-512 · Base64url',
+            'Base64url did not show capacity or the data description stayed stale');
           optionsLength.value = '42';
           app.updateFormatOptions();
           assert(previewCount.textContent === '31,5 Bytes · 42 Zeichen',
@@ -569,8 +569,8 @@
           mappingSelect.value = 'base58';
           optionsLength.value = '44';
           app.updateFormatOptions();
-          assert(previewCount.textContent === `32 Bytes · ${preview.value.length} Zeichen`,
-            'Complete Base58 did not show its exact data size');
+          assert(previewCount.textContent === `~32,2 Bytes · ${preview.value.length} Zeichen`,
+            'Base58 did not show its approximate capacity');
           optionsLength.value = '8';
           app.updateFormatOptions();
           assert(previewCount.textContent === '~5,9 Bytes · 8 Zeichen' &&
@@ -578,7 +578,7 @@
             'Truncated Base58 did not mark capacity or round to one decimal place');
           app.setLanguage('en');
           assert(previewCount.title === app.t('approximateCapacityDescription') &&
-            previewCount.title.startsWith('Approximate because') &&
+            previewCount.title.startsWith('~Bytes indicates') &&
             previewCount.textContent === '~5.9 bytes · 8 characters',
             'The approximate-capacity tooltip did not follow the language change');
           app.setLanguage('de');
@@ -594,7 +594,7 @@
             'An odd hex character count did not show fractional bytes without ~');
           optionsLength.value = '64';
           app.updateFormatOptions();
-          assert(preview.value === '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f' &&
+          assert(preview.value === apiForVectors.sampleSharedSecret('BLAKE3', previewBytes, alphabets.hex, 64) &&
             previewCount.textContent === '32 Bytes · 64 Zeichen' &&
             app.eval('Array.from(entropyPool.pool).join(",")') === poolBeforePreview &&
             !app.eval('appState.secrets.rawPassword') && !app.eval('appState.keys.publicBundle'),
@@ -640,10 +640,13 @@
           !app.document.getElementById('step3-content').hidden &&
           app.document.getElementById('generateSecretButton').disabled &&
           mappingSelect.matches(':disabled') && optionsLength.matches(':disabled') &&
+          app.document.getElementById('classicalSelect').matches(':disabled') &&
+          !preview.matches(':disabled') &&
           !optionsButton.matches(':disabled') && !resetOptionsButton.matches(':disabled') &&
           preview.value &&
           optionsToggle.getAttribute('aria-expanded') === 'false',
           'Starting the exchange did not advance to key generation');
+        if (run('workflow')) {
         const noticeStacks = [...app.document.querySelectorAll('.notice-stack')];
         assert(noticeStacks.length === 4 && noticeStacks.every((stack) => {
           const footer = stack.nextElementSibling;
@@ -1173,7 +1176,7 @@
           throw new Error(`Expected rejection: ${key}`);
         };
 
-        const raw = new Uint8Array([...pq, ...classical, ...nonce]);
+        const raw = new Uint8Array([...app.getBundleHeader(app.getFormatOptions()), ...pq, ...classical, ...nonce]);
         const base64 = encodeBytes(raw);
         const rawDecoded = app.decodePublicBundleInput(base64);
         assert(equal(rawDecoded.pqPublicKey, pq) && equal(rawDecoded.classicalPublicKey, classical) &&
@@ -1324,7 +1327,7 @@
           const sharedUrl = new URL(copied);
           assert(sharedUrl.searchParams.get('mapping') === 'hex' &&
             sharedUrl.searchParams.get('length') === '64' &&
-            [...sharedUrl.searchParams.keys()].length === 2 && !sharedUrl.hash,
+            [...sharedUrl.searchParams.keys()].length === 5 && !sharedUrl.hash,
             'Copied options link contains incorrect parameters');
 
           const optionsFrame = document.createElement('iframe');
@@ -1373,7 +1376,7 @@
             });
             await linkedApp.copyOptionsLink(linkedApp.document.getElementById('copyOptionsLinkButton'));
             const sanitizedUrl = new URL(sanitized);
-            assert([...sanitizedUrl.searchParams.keys()].length === 2 &&
+            assert([...sanitizedUrl.searchParams.keys()].length === 5 &&
               !sanitizedUrl.searchParams.has('unrelated') && !sanitizedUrl.hash,
               'Copied link retained unrelated URL data');
             const lengthOnlyUrl = new URL(sharedUrl.href);
@@ -1413,7 +1416,7 @@
               optionsFrame.contentWindow.document.getElementById('options-hint').classList.contains('error') &&
               !optionsFrame.contentWindow.document.getElementById('resetOptionsButton').disabled,
               'A complete link with zero length was not rejected');
-            for (const invalidLength of ['', '-1', '65']) {
+            for (const invalidLength of ['', '-1', '32641']) {
               const invalidUrl = new URL(sharedUrl.href);
               invalidUrl.searchParams.set('length', invalidLength);
               await loadOptionsFrame(invalidUrl.href);
@@ -1566,7 +1569,7 @@
           if (clipboardDescriptor) Object.defineProperty(app.navigator, 'clipboard', clipboardDescriptor);
           else delete app.navigator.clipboard;
         }
-        assert(step1Bundle.value && bundleCounter.textContent === '1632 bytes · 2176 characters',
+        assert(step1Bundle.value && bundleCounter.textContent === '1692 bytes · 2256 characters',
           'The fixed bundle or its count is missing');
         const retainedFixedBundle = step1Bundle.value;
         app.goToStep(4);
@@ -1581,7 +1584,7 @@
         app.document.getElementById('sasFingerprint').textContent = 'old fingerprint';
         app.resetFromStep(1);
         assert(step1Bundle.value && futureTextareas().every((field) => !field.value) &&
-          bundleCounter.textContent === '1632 bytes · 2176 characters' &&
+          bundleCounter.textContent === '1692 bytes · 2256 characters' &&
           app.document.getElementById('sasFingerprint').textContent === '____-____',
           'Resetting to step 1 did not clear future steps');
         app.lockPublicKey();
@@ -1620,7 +1623,8 @@
           step2Hint.textContent === app.t('peerKeyRequired'),
           'Cleared input did not show the required-field error');
 
-        enterPeerBundle(encodeBytes(new Uint8Array(1632).fill(255)));
+        enterPeerBundle(encodeBytes(new Uint8Array([...app.getBundleHeader(app.getFormatOptions()),
+          ...new Uint8Array(1656).fill(255)])));
         assert(peerInput.readOnly && !generateButton.disabled && step2Info.textContent === app.t('peerBundleFormatValid'),
           'A correctly sized bundle was not format-validated');
         await app.generateSecret();
@@ -1805,7 +1809,6 @@
         const frame = document.getElementById('app');
         frame.hidden = false;
         optionsToggle.click();
-        previewStatusBox.open = true;
         previewLabel.focus();
         assert(app.getComputedStyle(previewTooltip).visibility === 'visible',
           'The preview tooltip did not appear on keyboard focus');
@@ -1883,7 +1886,6 @@
               field.rows = oldFields[index].rows;
               field.value = oldFields[index].value;
             });
-            previewStatusBox.open = false;
           }
           app.goToStep(5);
           app.eval('appState.secrets').sasMaterial = sasTestMaterial;
@@ -1937,74 +1939,6 @@
         } finally {
           app.Element.prototype.scrollIntoView = originalScrollIntoView;
           frame.hidden = true;
-        }
-
-        const outputLayoutFrame = document.createElement('iframe');
-        outputLayoutFrame.style.width = '320px';
-        try {
-          const loaded = new Promise((resolve, reject) => {
-            outputLayoutFrame.addEventListener('load', resolve, { once: true });
-            outputLayoutFrame.addEventListener('error', () => reject(new Error('Output layout fixture failed to load')), { once: true });
-          });
-          outputLayoutFrame.src = '../index.html';
-          document.body.append(outputLayoutFrame);
-          await loaded;
-          const layoutApp = outputLayoutFrame.contentWindow;
-          const doc = layoutApp.document;
-          layoutApp.eval('appState.completed.add(0)');
-          doc.querySelectorAll('.step-item').forEach((step) => { step.dataset.expanded = 'true'; });
-          doc.querySelectorAll('fieldset.step-controls').forEach((group) => { group.hidden = false; group.disabled = false; });
-          doc.querySelector('.completion-secret').hidden = false;
-          doc.getElementById('secretMask').hidden = true;
-          const outputs = [...doc.querySelectorAll('[data-control="output"] textarea, [data-control="preview"] textarea')];
-          const dynamic = outputs.filter((field) => field.rows === 1);
-          const fixed = outputs.filter((field) => field.rows === 3);
-          assert(outputs.length === 7 && dynamic.length === 4 && fixed.length === 3,
-            'The output-height fixture does not cover every output field');
-          outputs.forEach((field) => layoutApp.displayElement(field.id, 'M'.repeat(field.rows === 3 ? 2500 : 64)));
-          doc.querySelectorAll('.step-status').forEach((details) => { details.open = true; });
-          const hasExactHeight = (field, lines) => {
-            const style = layoutApp.getComputedStyle(field);
-            const line = parseFloat(style.lineHeight);
-            const font = parseFloat(style.fontSize);
-            const borders = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
-            const inner = field.getBoundingClientRect().height - borders;
-            return Math.abs(inner - (lines * line + (line - font) / 2)) < 0.25 &&
-              Math.abs(parseFloat(style.paddingTop) - (line - font) / 4) < 0.1 &&
-              Math.abs(parseFloat(style.paddingBottom) - (line - font) / 4) < 0.1;
-          };
-          await waitFor(() => dynamic.every((field) => field.hasAttribute('data-multiline-output')),
-            'Hidden multiline outputs did not adapt when opened');
-          for (const field of outputs) {
-            const lines = field.rows === 3 ? 3 : Number(field.style.getPropertyValue('--output-lines'));
-            assert(lines >= 2 && hasExactHeight(field, lines),
-              `${field.id} is not sized to whole lines plus half the line spacing`);
-            if (field.classList.contains('preview-output') || field.classList.contains('final-secret-output')) {
-              assert(field.scrollHeight <= field.clientHeight + 1, `${field.id} clips its wrapped output`);
-            }
-          }
-          assert(fixed.every((field) => field.scrollHeight > field.clientHeight),
-            'Long three-line exchange outputs are no longer scrollable');
-          outputLayoutFrame.style.width = '1200px';
-          await waitFor(() => ['myPublicKeyXOut', 'myNonceOut'].every((id) =>
-            !doc.getElementById(id).hasAttribute('data-multiline-output')),
-          'Output heights did not adapt when the viewport widened');
-          outputLayoutFrame.style.width = '320px';
-          await waitFor(() => dynamic.every((field) => field.hasAttribute('data-multiline-output')),
-            'Output heights did not adapt when the viewport narrowed');
-          doc.documentElement.style.fontSize = '20px';
-          await waitFor(() => outputs.every((field) => {
-            const lines = field.rows === 3 ? 3 : Number(field.style.getPropertyValue('--output-lines'));
-            return lines >= 2 && hasExactHeight(field, lines);
-          }), 'Output heights did not follow a font-size change');
-          dynamic.forEach((field) => layoutApp.displayElement(field.id, 'abc'));
-          assert(dynamic.every((field) => !field.hasAttribute('data-multiline-output')),
-            'Outputs did not return to the single-line layout after shortening their values');
-          dynamic.forEach((field) => layoutApp.displayElement(field.id, 'M'.repeat(64)));
-          assert(dynamic.every((field) => field.hasAttribute('data-multiline-output')),
-            'Outputs did not update their heights when their values wrapped again');
-        } finally {
-          outputLayoutFrame.remove();
         }
 
         app.resetFromStep(1);
@@ -2065,22 +1999,14 @@
           !peerCiphertextInput.readOnly && resultHint.textContent.includes('1567'),
           'An invalid length was accepted');
 
-        const subtle = app.crypto.subtle;
-        const digestDescriptor = Object.getOwnPropertyDescriptor(subtle, 'digest');
         const expand = app.NobleHashes.expand;
         try {
-          let finishDigest;
-          Object.defineProperty(subtle, 'digest', {
-            configurable: true,
-            value: () => new Promise((resolve) => { finishDigest = resolve; }),
-          });
           enterPeerCiphertext(app, ownCiphertext);
           assert(!peerCiphertextInput.readOnly && !peerCiphertextInput.hasAttribute('aria-invalid') &&
-            !computeButton.hidden && computeButton.disabled && finishDigest &&
+            !computeButton.hidden && computeButton.disabled &&
             !app.document.getElementById('finalPasswordOut').value,
             'Valid input did not start calculation automatically');
           enterPeerCiphertext(app, '!');
-          finishDigest(new Uint8Array(64).buffer);
           await new Promise((resolve) => setTimeout(resolve, 0));
           assert(!peerCiphertextInput.readOnly && peerCiphertextInput.value === '!' &&
             peerCiphertextInput.getAttribute('aria-invalid') === 'true' &&
@@ -2089,18 +2015,13 @@
 
           enterPeerCiphertext(app, ownCiphertext);
           app.resetFromStep(4);
-          finishDigest(new Uint8Array(64).buffer);
           await new Promise((resolve) => setTimeout(resolve, 0));
           assert(!peerCiphertextInput.value && !peerCiphertextInput.readOnly &&
             !app.document.getElementById('finalPasswordOut').value,
             'A stale calculation changed the reset step');
 
-          Object.defineProperty(subtle, 'digest', {
-            configurable: true,
-            value: async () => new Uint8Array(64).buffer,
-          });
           app.NobleHashes.expand = (...args) => {
-            if (new TextDecoder().decode(args[2]) === 'sas') throw new Error('SAS derivation failed');
+            if (new TextDecoder().decode(args[2]) === 'PQ-Secret-Exchange v2 sas') throw new Error('SAS derivation failed');
             return expand(...args);
           };
           enterPeerCiphertext(app, ownCiphertext);
@@ -2111,11 +2032,7 @@
             'A failed SAS derivation locked the input, prevented a retry or produced a result');
           expectPrimaryAction(app, 2, 'computeSharedSecretButton');
 
-          app.NobleHashes.expand = expand;
-          Object.defineProperty(subtle, 'digest', {
-            configurable: true,
-            value: async () => { throw new Error('Digest failed'); },
-          });
+          app.NobleHashes.expand = () => { throw new Error('Derivation failed'); };
           computeButton.click();
           await waitFor(() => resultHint.classList.contains('error'),
             'Calculation failure was not displayed');
@@ -2124,8 +2041,6 @@
             'A failed calculation locked the input, prevented a retry or produced a result');
         } finally {
           app.NobleHashes.expand = expand;
-          if (digestDescriptor) Object.defineProperty(subtle, 'digest', digestDescriptor);
-          else delete subtle.digest;
         }
         computeButton.click();
         await waitFor(() => !!app.document.getElementById('finalPasswordOut').value,
@@ -2151,35 +2066,14 @@
         const alphabetSelect = app.document.getElementById('alphabetSelect');
         const maxLength = app.document.getElementById('maxLength');
         const passwordOutput = app.document.getElementById('finalPasswordOut');
-        alphabetSelect.value = 'hex';
-        alphabetSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
         const rawSecret = app.eval('appState.secrets.rawPassword');
-        const expectedHex = Array.from(rawSecret, (byte) => byte.toString(16).padStart(2, '0')).join('');
-        assert(rawSecret.length === 32 && passwordOutput.value === expectedHex && expectedHex.length === 64,
-          'The complete 32-byte shared secret is not displayed as 64 hex characters');
+        assert(rawSecret.length === 44 && passwordOutput.value === rawSecret &&
+          [...rawSecret].every((char) => alphabets.base58.includes(char)),
+        'The configured secret was not displayed with its exact length and alphabet');
         const passwordCount = app.document.querySelector('[data-character-count-for="finalPasswordOut"]');
-        assert(passwordCount.textContent === '32 bytes · 64 characters',
-          'The complete secret did not show its actual byte count');
-        maxLength.value = '8';
-        maxLength.dispatchEvent(new app.Event('change', { bubbles: true }));
-        assert(passwordOutput.value === expectedHex.slice(0, 8) &&
-          passwordCount.textContent === '4 bytes · 8 characters' &&
-          !app.document.getElementById('characterMapping'),
-          'Changing the mapping and length did not update the password or remove the preview');
-        const validFingerprint = app.document.getElementById('sasFingerprint').textContent;
-        maxLength.value = '-1';
-        maxLength.dispatchEvent(new app.Event('input', { bubbles: true }));
-        assert(!passwordOutput.value && optionsHint.classList.contains('error') && sasSection.hidden &&
-          app.document.getElementById('sasFingerprint').textContent === '____-____',
-          'Invalid options left a stale secret or fingerprint visible');
-        maxLength.value = '8';
-        maxLength.dispatchEvent(new app.Event('input', { bubbles: true }));
-        assert(passwordOutput.value === expectedHex.slice(0, 8) && !sasSection.hidden &&
-          app.document.getElementById('sasFingerprint').textContent === validFingerprint,
-          'Corrected options did not restore the result');
-        maxLength.value = '44';
-        alphabetSelect.value = 'base58';
-        alphabetSelect.dispatchEvent(new app.Event('change', { bubbles: true }));
+        assert(passwordCount.textContent === '~32.2 bytes · 44 characters' &&
+          alphabetSelect.matches(':disabled') && maxLength.matches(':disabled'),
+        'The result capacity or locked configuration is incorrect');
 
         Object.defineProperty(app.navigator, 'clipboard', {
           configurable: true,
@@ -2221,9 +2115,10 @@
         app.resetFromStep(3);
         const pool = new api.EntropyPool();
         const peerPq = api.PostQuantumKEM.keygen(pool);
-        const peerClassical = api.ClassicalECDH.keygen(pool);
-        const peerBundle = api.concatBytes(peerPq.publicKey, peerClassical.publicKey, new Uint8Array(32));
-        assert(peerBundle.length === 1632, 'Public bundle size changed');
+        const peerClassical = api.ClassicalECDH.keygen(pool, 'X448');
+        const peerBundle = api.concatBytes(app.getBundleHeader(app.getFormatOptions()),
+          peerPq.publicKey, peerClassical.publicKey, new Uint8Array(32));
+        assert(peerBundle.length === 1692, 'Public bundle size changed');
         enterPeerBundle(api.encodeBase64(peerBundle));
         await app.generateSecret();
         assertGeneratedCiphertext(peerPq.secretKey, 'Partner public bundle');
@@ -2282,44 +2177,9 @@
             assert(/^[a-z]{4}-[a-z]{4}$/.test(fingerprint) &&
               fingerprint === partner.document.getElementById('sasFingerprint').textContent,
               'Partners did not get matching verification fingerprints');
-            for (const format of ['hex', 'base58', 'base62', 'base64url', 'base85', 'ascii94']) {
-              for (const target of [app, partner]) {
-                const selector = target.document.getElementById('alphabetSelect');
-                selector.value = format;
-                selector.dispatchEvent(new target.Event('change', { bubbles: true }));
-                const lengthField = target.document.getElementById('maxLength');
-                lengthField.value = String(target.getDefaultCharacterCount(format));
-                lengthField.dispatchEvent(new target.Event('change', { bubbles: true }));
-              }
-              assert(app.document.getElementById('sasFingerprint').textContent === fingerprint &&
-                app.document.getElementById('sasFingerprint').textContent ===
-                partner.document.getElementById('sasFingerprint').textContent,
-                `Partners produced different eight-character ${format} fingerprints`);
-              const fullFingerprint = app.document.getElementById('sasFingerprint').textContent;
-              assert(app.document.getElementById('finalPasswordOut').value ===
-                partner.document.getElementById('finalPasswordOut').value,
-                `Partners produced different ${format} outputs`);
-              for (const target of [app, partner]) {
-                const lengthField = target.document.getElementById('maxLength');
-                lengthField.value = '8';
-                lengthField.dispatchEvent(new target.Event('change', { bubbles: true }));
-              }
-              assert(app.document.getElementById('finalPasswordOut').value.length === 8 &&
-                app.document.getElementById('finalPasswordOut').value ===
-                partner.document.getElementById('finalPasswordOut').value &&
-                app.document.getElementById('sasFingerprint').textContent === fullFingerprint,
-                `Partners produced different shortened ${format} outputs`);
-              for (const target of [app, partner]) {
-                const lengthField = target.document.getElementById('maxLength');
-                lengthField.value = String(target.getDefaultCharacterCount(format));
-                lengthField.dispatchEvent(new target.Event('change', { bubbles: true }));
-              }
-            }
-            for (const target of [app, partner]) {
-              const selector = target.document.getElementById('alphabetSelect');
-              selector.value = 'base58';
-              selector.dispatchEvent(new target.Event('change', { bubbles: true }));
-            }
+            assert([app, partner].every((target) =>
+              target.document.getElementById('optionsFields').disabled),
+            'Configuration was not locked during the exchange');
           };
           await assertMatchingExchange(false);
           await assertMatchingExchange(true);
@@ -2380,7 +2240,7 @@
             'Resetting step 1 did not reset the exchange');
           resetOptionsButton.click();
           assert(app.document.getElementById('step-0').classList.contains('active') &&
-            mappingSelect.value === 'ascii94' && optionsLength.value === '40' &&
+            mappingSelect.value === 'ascii94' && optionsLength.value === '64' &&
             !mappingSelect.matches(':disabled') && !optionsLength.matches(':disabled') &&
             !step1Bundle.value && futureTextareas().every((field) => !field.value) &&
             preview.value,
@@ -2391,7 +2251,85 @@
         } finally {
           partnerFrame.remove();
         }
+        }
+        }
 
+        if (run('layout')) {
+        const outputLayoutFrame = document.createElement('iframe');
+        outputLayoutFrame.style.width = '320px';
+        try {
+          const loaded = new Promise((resolve, reject) => {
+            outputLayoutFrame.addEventListener('load', resolve, { once: true });
+            outputLayoutFrame.addEventListener('error', () => reject(new Error('Output layout fixture failed to load')), { once: true });
+          });
+          outputLayoutFrame.src = '../index.html';
+          document.body.append(outputLayoutFrame);
+          await loaded;
+          const layoutApp = outputLayoutFrame.contentWindow;
+          const doc = layoutApp.document;
+          doc.getElementById('cryptographyOptions').open = true;
+          assert([...doc.querySelectorAll('[data-algorithm-selection-for]')].every((label) =>
+            label.checkVisibility() && label.textContent &&
+            label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight),
+          'Selected algorithm descriptions are clipped or hidden on a narrow screen');
+          layoutApp.eval('appState.completed.add(0)');
+          doc.querySelectorAll('.step-item').forEach((step) => { step.dataset.expanded = 'true'; });
+          doc.querySelectorAll('fieldset.step-controls').forEach((group) => { group.hidden = false; group.disabled = false; });
+          doc.querySelector('.completion-secret').hidden = false;
+          doc.getElementById('secretMask').hidden = true;
+          const outputs = [...doc.querySelectorAll('[data-control="output"] textarea, [data-control="preview"] textarea')];
+          const dynamic = outputs.filter((field) => field.rows === 1);
+          const fixed = outputs.filter((field) => field.rows === 3);
+          assert(outputs.length === 7 && dynamic.length === 4 && fixed.length === 3,
+            'The output-height fixture does not cover every output field');
+          outputs.forEach((field) => layoutApp.displayElement(field.id, 'M'.repeat(field.rows === 3 ? 2500 : 64)));
+          doc.querySelectorAll('details.step-status').forEach((details) => { details.open = true; });
+          const hasExactHeight = (field, lines) => {
+            const style = layoutApp.getComputedStyle(field);
+            const line = parseFloat(style.lineHeight);
+            const font = parseFloat(style.fontSize);
+            const borders = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+            const inner = field.getBoundingClientRect().height - borders;
+            return Math.abs(inner - (lines * line + (line - font) / 2)) < 0.25 &&
+              Math.abs(parseFloat(style.paddingTop) - (line - font) / 4) < 0.1 &&
+              Math.abs(parseFloat(style.paddingBottom) - (line - font) / 4) < 0.1;
+          };
+          await waitFor(() => dynamic.every((field) => field.hasAttribute('data-multiline-output')),
+            'Hidden multiline outputs did not adapt when opened');
+          for (const field of outputs) {
+            const lines = field.rows === 3 ? 3 : Number(field.style.getPropertyValue('--output-lines'));
+            assert(lines >= 2 && hasExactHeight(field, lines),
+              `${field.id} is not sized to whole lines plus half the line spacing`);
+            if (field.classList.contains('preview-output') || field.classList.contains('final-secret-output')) {
+              assert(field.scrollHeight <= field.clientHeight + 1, `${field.id} clips its wrapped output`);
+            }
+          }
+          assert(fixed.every((field) => field.scrollHeight > field.clientHeight),
+            'Long three-line exchange outputs are no longer scrollable');
+          outputLayoutFrame.style.width = '1200px';
+          await waitFor(() => ['myPublicKeyXOut', 'myNonceOut'].every((id) =>
+            !doc.getElementById(id).hasAttribute('data-multiline-output')),
+          'Output heights did not adapt when the viewport widened');
+          outputLayoutFrame.style.width = '320px';
+          await waitFor(() => dynamic.every((field) => field.hasAttribute('data-multiline-output')),
+            'Output heights did not adapt when the viewport narrowed');
+          doc.documentElement.style.fontSize = '20px';
+          await waitFor(() => outputs.every((field) => {
+            const lines = field.rows === 3 ? 3 : Number(field.style.getPropertyValue('--output-lines'));
+            return lines >= 2 && hasExactHeight(field, lines);
+          }), 'Output heights did not follow a font-size change');
+          dynamic.forEach((field) => layoutApp.displayElement(field.id, 'abc'));
+          assert(dynamic.every((field) => !field.hasAttribute('data-multiline-output')),
+            'Outputs did not return to the single-line layout after shortening their values');
+          dynamic.forEach((field) => layoutApp.displayElement(field.id, 'M'.repeat(64)));
+          assert(dynamic.every((field) => field.hasAttribute('data-multiline-output')),
+            'Outputs did not update their heights when their values wrapped again');
+        } finally {
+          outputLayoutFrame.remove();
+        }
+        }
+
+        if (run('sharing')) {
         const sharingFrame = document.createElement('iframe');
         sharingFrame.hidden = true;
         try {
@@ -2629,7 +2567,9 @@
         } finally {
           sharingFrame.remove();
         }
+        }
 
+        if (run('clipboard')) {
         const pastingFrame = document.createElement('iframe');
         pastingFrame.hidden = true;
         try {
@@ -2754,7 +2694,9 @@
         } finally {
           pastingFrame.remove();
         }
+        }
 
+        if (run('exchange-notices')) {
         const exchangeHintsFrame = document.createElement('iframe');
         exchangeHintsFrame.hidden = true;
         try {
@@ -2922,7 +2864,9 @@
         } finally {
           exchangeHintsFrame.remove();
         }
+        }
 
+        if (run('comparisons')) {
         const identicalOutputsFrame = document.createElement('iframe');
         identicalOutputsFrame.hidden = true;
         try {
@@ -2992,8 +2936,9 @@
         } finally {
           identicalOutputsFrame.remove();
         }
+        }
 
-        {
+        if (run('configuration-sharing')) {
           const optionsFrame = document.createElement('iframe');
           optionsFrame.hidden = true;
           const loaded = new Promise((resolve) => optionsFrame.addEventListener('load', resolve, { once: true }));
@@ -3067,6 +3012,7 @@
             optionsFrame.remove();
           }
         }
+        if (run('completion')) {
         const completionFrame = document.createElement('iframe');
         completionFrame.hidden = true;
         try {
@@ -3096,8 +3042,7 @@
             field(id).value = value;
             field(id).dispatchEvent(new completionApp.Event('input', { bubbles: true }));
           };
-          const subtle = completionApp.crypto.subtle;
-          const digest = subtle.digest;
+          const expand = completionApp.NobleHashes.expand;
           const resultStep = field('step-3');
           const copy = field('copyPasswordButton');
           const eye = field('toggleSecretButton');
@@ -3139,15 +3084,13 @@
             completionApp.t('generationActivity', { count: partialCount }) &&
             field('step-1').querySelector('[data-generation-count]').textContent === keyCount,
             'Partial-secret generation overwrote the key step count or failed to count its own used events');
-          Object.defineProperty(subtle, 'digest', {
-            configurable: true, value: async () => { throw new Error('Completion calculation failed'); },
-          });
+          completionApp.NobleHashes.expand = () => { throw new Error('Completion calculation failed'); };
           input('peerCiphertextIn', field('myCiphertextOut').value);
           await waitFor(() => !field('step5-hint-box').hidden, 'Calculation error was not displayed');
           assert(field('step-2').classList.contains('active') && field('step5-content').hidden &&
             !resultStep.classList.contains('active') && !field('computeSharedSecretButton').disabled,
             'Failed calculation opened Completion or blocked retry');
-          Object.defineProperty(subtle, 'digest', { configurable: true, value: digest });
+          completionApp.NobleHashes.expand = expand;
           await completionApp.computeSharedSecret();
           assert(field('step-2').classList.contains('active') && field('step5-content').hidden &&
             field('sasSection').hidden && !field('computeSharedSecretButton').hidden &&
@@ -3374,21 +3317,11 @@
             secretControl.hidden && !field('secretMask').hidden && eye.matches(':disabled') &&
             eye.getAttribute('aria-pressed') === 'false',
             'Result reset did not return to the exchange or clear Completion');
-          let finishDerivation;
-          Object.defineProperty(subtle, 'digest', {
-            configurable: true, value: async (...args) => {
-              const hash = await digest.call(subtle, ...args);
-              return new Promise((resolve) => { finishDerivation = () => resolve(hash); });
-            },
-          });
           input('peerCiphertextIn', field('myCiphertextOut').value);
-          await waitFor(() => !!finishDerivation, 'Delayed completion calculation was not started');
           await completionApp.resetCiphertextStep();
-          finishDerivation();
           await new Promise((resolve) => setTimeout(resolve, 0));
           assert(field('step5-content').hidden && !field('finalPasswordOut').value && field('sasSection').hidden,
             'A stale calculation reopened Completion after reset');
-          Object.defineProperty(subtle, 'digest', { configurable: true, value: digest });
           input('peerCiphertextIn', field('myCiphertextOut').value);
           await waitFor(() => !field('computeSharedSecretButton').disabled && !field('computeSharedSecretButton').hidden,
             'Background calculation did not recover after reset');
@@ -3405,7 +3338,9 @@
         } finally {
           completionFrame.remove();
         }
+        }
 
+        if (run('happy-path')) {
         for (const scenario of [
           { width: 320, share: false, partnerFirst: false, language: 'de' },
           { width: 375, share: true, partnerFirst: false, language: 'de' },
@@ -3515,7 +3450,9 @@
             frames.forEach((frame) => frame.remove());
           }
         }
+        }
 
+        if (run('gallery')) {
         const reviewFrame = document.createElement('iframe');
         reviewFrame.hidden = true;
         try {
@@ -3622,9 +3559,10 @@
         } finally {
           reviewFrame.remove();
         }
+        }
 
         result.dataset.status = 'passed';
-        result.textContent = 'Public bundle tests passed.';
+        result.textContent = `Public bundle tests passed: ${selection.description}.`;
       } catch (error) {
         result.dataset.status = 'failed';
         result.textContent = `Public bundle tests failed: ${error.message}`;

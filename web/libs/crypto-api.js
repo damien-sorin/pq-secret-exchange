@@ -4,10 +4,16 @@ const CryptoAPI = {
   PostQuantumKEM,
   ClassicalECDH,
   
-  // Key derivation
-  SHARED_SECRET_BYTES,
+  // Randomness
+  getSecureRandomValues(bytes) {
+    return getSecureRandomValues(bytes);
+  },
   generateSeed,
+
+  // Key derivation
   deriveHybridSecrets,
+  KeyDerivation,
+  sampleSharedSecret,
   
   // Hash functions
   shake256,

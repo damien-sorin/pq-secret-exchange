@@ -130,6 +130,15 @@
       padding: 0;
       border: 0;
     }
+    .algorithm-fields {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.35rem;
+    }
+    .algorithm-selected { display: none; overflow-wrap: anywhere; }
+    @media (max-width: 480px) {
+      .algorithm-selected { display: block; }
+    }
     .preview-output {
       -webkit-user-select: none;
       user-select: none;
@@ -432,9 +441,15 @@
       font-size: 0.82rem;
       font-weight: 400;
     }
-    .step-status summary {
+    .step-status summary, .step-status-heading {
       color: inherit;
       font-size: inherit;
+      font-weight: 500;
+    }
+    .step-status-heading { margin: 0; }
+    .preview-status {
+      margin: 0.85rem 0 0.5rem;
+      color: var(--step-color);
       font-weight: 500;
     }
     .generation-heading {

@@ -68,7 +68,6 @@ const NOTICE_DEFINITIONS = {
   ownCiphertextShared: { kind: 'success', steps: ['step-2'] },
   peerCiphertextFormatValid: { kind: 'success', steps: ['step-2'] },
   identicalCiphertexts: { kind: 'warning', steps: ['step-2'] },
-  sasNotice: { kind: 'info', steps: ['step-3'] },
   sasNotReady: { kind: 'error', steps: ['step-3'] },
 };
 const noticeParameters = new WeakMap();
@@ -173,8 +172,7 @@ function refreshNotices() {
     const messages = [...group.querySelectorAll('[data-notice]')];
     messages.forEach((message) => {
       const box = message.closest('.notice');
-      box.hidden = message.hidden ||
-        (message.hasAttribute('data-explanation') && !document.getElementById('show-explanations')?.checked);
+      box.hidden = message.hidden;
       if (box.hidden) box.open = false;
       const kind = message.dataset.notice;
       const icon = box.querySelector('.notice-icon');

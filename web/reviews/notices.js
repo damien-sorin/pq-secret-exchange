@@ -35,7 +35,6 @@ function setReviewLanguage(selected) {
     el.textContent = t(el.dataset.i18n);
   });
   document.querySelectorAll('[data-notice]').forEach((message) => {
-    if (message.dataset.noticeKey === 'sasNotice') return;
     message.innerHTML = t(message.dataset.noticeKey,
       getNoticeDefinition(message.dataset.noticeKey).sampleParams);
   });
@@ -85,9 +84,6 @@ function initializeNoticeReview() {
           message.id = `${step.id}-${key}`;
           message.dataset.notice = kind;
           message.dataset.noticeKey = key;
-          if (key === 'sasNotice') {
-            message.innerHTML = '<div class="sas-hint"><span class="sas-label"><span class="tooltip"><button type="button" class="tooltip-trigger" aria-describedby="review-sas-tooltip">SAS</button><span class="tooltip-content" id="review-sas-tooltip" role="tooltip" data-i18n="sasDescription"></span></span> <span data-i18n="sasTitle"></span></span><strong class="sas">abcd-efgh</strong></div><p data-i18n="sasNotice"></p>';
-          }
           step.querySelector('.notice-stack').append(message);
         });
     });

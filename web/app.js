@@ -132,7 +132,6 @@ function setLanguage(selectedLanguage) {
   });
   updateKeyStatusUI();
   updateCiphertextActionUI();
-  updatePreviewStatus();
   updateEntropyUI();
   updateOutputCounts();
   updateFieldDescriptions();
@@ -315,16 +314,13 @@ function updateStepUI() {
       (controls.closest('#step-2') && visibleStep < 2) ||
       (controls.closest('#step-3') && !displayingResult);
   });
-  [2, 4, 5].forEach((phase) => {
-    getElement(`step${phase}-content`).hidden = phase === 5 ? !displayingResult : phase > appState.currentStep;
-  });
+  getElement('step5-content').hidden = !displayingResult;
   updateCompletionUI();
   updateExchangeHints();
   STEPS.forEach((step) => updateHintUI(step.id));
   updatePeerBundleActionUI();
   updatePeerCiphertextActionUI();
   getElement('startExchangeButton').hidden = appState.completed.has(0);
-  updatePreviewStatus();
   updateGenerationActivity();
 }
 
@@ -378,7 +374,6 @@ function resetFromStep(fromStep) {
     if (initialOptions.invalidLink) {
       clearElementById('secretPreview');
       showErrorBox('options-hint', localizedError('invalidOptionsLink'), ['alphabetSelect']);
-      updatePreviewStatus();
     } else {
       updateFormatOptions();
     }
@@ -1161,7 +1156,6 @@ function updateCompletionUI() {
   const visible = isSASReady() && !!getValue('finalPasswordOut');
   getElement('step5-content').hidden = !visible;
   getElement('completion-success').hidden = !visible;
-  setNoticeVisible('sasSection', visible);
   updateSecretVisibility();
   updateOptionsShareUI();
 }
@@ -1453,12 +1447,6 @@ function getFormatOptions() {
   return validateFormatOptions(getElement('alphabetSelect').value, getElement('maxLength').value);
 }
 
-function updatePreviewStatus() {
-  const unavailable = !getValue('secretPreview') && localizedErrors.has('options-hint');
-  const key = unavailable ? 'previewUnavailable' : appState.completed.has(0) ? 'previewStopped' : 'previewGenerating';
-  getElement('previewStatus').textContent = t(key);
-}
-
 function refreshOptionsPreview() {
   if (appState.completed.has(0)) return;
   let options;
@@ -1470,7 +1458,6 @@ function refreshOptionsPreview() {
     if (!localizedErrors.has('options-hint')) {
       showErrorBox('options-hint', error, invalidFormatFields(getElement('alphabetSelect').value, getElement('maxLength').value));
     }
-    updatePreviewStatus();
     return;
   }
   try {
@@ -1485,13 +1472,11 @@ function refreshOptionsPreview() {
     console.error('Error generating preview:', error);
     clearElementById('secretPreview');
     showErrorBox('options-hint', localizedError('previewFailed'));
-    updatePreviewStatus();
     return;
   }
   if (localizedErrors.get('options-hint')?.translationKey === 'previewFailed') {
     hideErrorBox('options-hint');
   }
-  updatePreviewStatus();
 }
 
 function updateFormatOptions() {
@@ -1510,7 +1495,6 @@ function updateFormatOptions() {
     }
     clearElementById('finalPasswordOut');
     clearSASFingerprint();
-    updatePreviewStatus();
     return false;
   }
   hideErrorBox('options-hint');
@@ -1947,11 +1931,9 @@ function updateFieldDescriptions() {
   const valid = Object.hasOwn(ALPHABETS, selector.value);
   const mapping = valid ? selector.selectedOptions[0].textContent.split(' · ')[0] : '';
   document.querySelectorAll('[data-secret-description-for]').forEach((el) => {
-    const preview = el.dataset.secretDescriptionFor === 'secretPreview';
     el.textContent = valid
-      ? t(preview ? 'previewDataDescription' : 'secretDataDescription',
-        { mapping, kdf: getElement('kdfSelect').value })
-      : t(preview ? 'invalidPreviewDataDescription' : 'invalidSecretDataDescription');
+      ? t('secretDataDescription', { mapping, kdf: getElement('kdfSelect').value })
+      : t('invalidSecretDataDescription');
   });
   const previewNotice = getElement('previewNotice');
   previewNotice.textContent = t(valid ? 'previewNotice' : 'invalidPreviewNotice', { mapping });
@@ -1959,9 +1941,15 @@ function updateFieldDescriptions() {
   document.querySelectorAll('[data-selected-pq]').forEach((el) => { el.textContent = getElement('pqSelect').value; });
   document.querySelectorAll('[data-selected-classical]').forEach((el) => { el.textContent = getElement('classicalSelect').value; });
   const ciphertextDescription = `${getElement('pqSelect').value}${CryptoAPI.ClassicalKeyExchange.isRSA(getElement('classicalSelect').value) ? ` + ${getElement('classicalSelect').value}` : ''} · Base64`;
+  for (const [id, key, algorithm] of [
+    ['myPublicKeyXOut', 'classicalPublicKey', getElement('classicalSelect').value],
+    ['myPublicKeyPQOut', 'pqcPublicKey', getElement('pqSelect').value],
+  ]) {
+    const label = getElement(id).closest('[data-control]').querySelector('.field-heading label');
+    label.querySelector('.field-label-text strong').textContent = t(key, { algorithm });
+    label.title = label.querySelector('.field-label-text').textContent;
+  }
   for (const [id, text] of [
-    ['myPublicKeyPQOut', `${getElement('pqSelect').value} · Base64`],
-    ['myPublicKeyXOut', `${getElement('classicalSelect').value} · Base64`],
     ['myCiphertextOut', ciphertextDescription],
     ['peerCiphertextIn', ciphertextDescription],
   ]) {
@@ -2143,7 +2131,6 @@ document.addEventListener('DOMContentLoaded', () => {
   } else if (!localizedErrors.has('options-hint')) {
     refreshOptionsPreview();
   }
-  updatePreviewStatus();
   
   console.log("✓ Ready for key exchange");
 });

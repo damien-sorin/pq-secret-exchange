@@ -304,12 +304,6 @@ const NOTICE_TEST_SCENARIOS = {
     await failCiphertextRefresh();
     input('peerCiphertextIn', ciphertext);
   },
-  sasNotice: async ({ app, field, finish }) => {
-    await finish();
-    app.setExplanationsVisible(true);
-    assertNoticeTest(/^[a-z]{4}-[a-z]{4}$/.test(field('sasFingerprint').textContent),
-      'Successful exchange did not produce a verification fingerprint');
-  },
   sasNotReady: async ({ app, field }) => {
     await app.copySAS(field('copySASButton'));
   },
@@ -341,7 +335,7 @@ async function expectApplicationNotice(app, key, stepId, definition, params = {}
       app.t(`notice${definition.kind[0].toUpperCase()}${definition.kind.slice(1)}One`),
       `${key}: wrong category label (${lang})`);
     summary.click();
-    const details = key === 'sasNotice' ? message.querySelector('[data-i18n="sasNotice"]') : message;
+    const details = message;
     const expected = app.document.createElement('div');
     expected.innerHTML = app.t(key, params);
     const normalize = (text) => text.replace(/\s+/g, ' ').trim();

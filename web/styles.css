@@ -142,6 +142,7 @@
     .preview-output {
       -webkit-user-select: none;
       user-select: none;
+      pointer-events: none;
       field-sizing: content;
     }
     .final-secret-output {
@@ -223,9 +224,6 @@
     }
     .step-controls[hidden], .step-controls > section[hidden] {
       display: none;
-    }
-    .step-controls.explanation-only:not([hidden]) {
-      display: contents;
     }
     .step-output {
       display: flex;
@@ -447,11 +445,6 @@
       font-weight: 500;
     }
     .step-status-heading { margin: 0; }
-    .preview-status {
-      margin: 0.85rem 0 0.5rem;
-      color: var(--step-color);
-      font-weight: 500;
-    }
     .generation-heading {
       display: inline-grid;
       grid-template-columns: minmax(0, 1fr) max-content;

@@ -107,9 +107,12 @@
         const inputControls = [...app.document.querySelectorAll('[data-control="input"]')];
         assert(outputControls.length === 7 && outputControls.every((control) => {
           const field = control.querySelector('textarea');
+          const preview = control.dataset.control === 'preview';
           return field?.readOnly && control.querySelector('label')?.htmlFor === field.id &&
-            control.querySelector('.output-count')?.dataset.characterCountFor === field.id;
-        }), 'Output controls are not read-only, labelled and counted');
+            (preview
+              ? !control.querySelector('.output-count, .field-description')
+              : control.querySelector('.output-count')?.dataset.characterCountFor === field.id);
+        }), 'Output controls are not read-only, labelled and counted, or the preview has captions');
         assert(inputControls.length === 2 && inputControls.every((control) => {
           const field = control.querySelector('textarea');
           if (!field || field.readOnly || control.querySelector('label')?.htmlFor !== field.id) return false;
@@ -136,12 +139,12 @@
           app.document.getElementById('maxLength').max === String(app.getMaximumCharacterCount('ascii94')),
           'The initial character count or bounds were not calculated from the default mapping');
         checkMappingOptions(',', 'Bit/Z\\.');
-        const sasSection = app.document.getElementById('sasSection');
-        assert(sasSection.hidden, 'SAS box was visible without a fingerprint');
+        const resultControls = app.document.getElementById('step5-content');
+        assert(resultControls.hidden, 'The result was visible without a fingerprint');
         const sasTestMaterial = Uint8Array.from({ length: 32 }, (_, i) => i);
         app.eval('appState.secrets').sasMaterial = sasTestMaterial;
         app.updateSASFingerprint();
-        assert(sasSection.hidden && app.document.getElementById('sasFingerprint').textContent === 'abcd-efgh',
+        assert(resultControls.hidden && app.document.getElementById('sasFingerprint').textContent === 'abcd-efgh',
           'SAS fingerprint was not prepared without revealing the result');
         for (const format of Object.keys(alphabets)) {
           mappingSelect.value = format;
@@ -155,8 +158,14 @@
         const sasHint = app.document.querySelector('.sas-hint');
         const sasTooltip = app.document.getElementById('sas-tooltip');
         const sasTrigger = app.document.querySelector('#sas-tooltip').parentElement.querySelector('.tooltip-trigger');
-        assert(sasSection.querySelector('[data-i18n="sasNotice"]').textContent === app.t('sasNotice'),
-          'The expanded SAS notice has no visible detailed explanation');
+        const stepExplanations = [0, 1, 2, 3].map((step) =>
+          [...app.document.querySelectorAll(`#step-${step} .step-explanation`)]);
+        assert(stepExplanations.every((list, step) => list.length === 1 &&
+          list[0] === app.document.querySelector(`#step-${step} .step-content`).firstElementChild) &&
+          stepExplanations[3][0].querySelector('[data-i18n="explain3Sas"]').textContent === app.t('explain3Sas') &&
+          !app.document.querySelector('#optionsFields p') &&
+          stepExplanations[0][0].querySelector('[data-i18n="explain0Classical"]').textContent === app.t('explain0Classical'),
+          'Each step must start with exactly one explanation, including SAS and algorithm guidance');
         assert(sasHint.closest('#step-3') && !sasHint.closest('.notice') &&
           sasTrigger.getAttribute('aria-describedby') === sasTooltip.id &&
           sasTooltip.textContent.includes('unabhängigen') &&
@@ -182,15 +191,14 @@
             rgb.length === 3 && rgb[0] === rgb[1] && rgb[1] === rgb[2];
         }), 'Unreached steps do not have an equally thick, visible gray left border');
         const futureTextareas = () =>
-          [...app.document.querySelectorAll('#step2-content textarea, #step3-content textarea, #ciphertext-content textarea, #step4-content textarea, #peerCiphertext-content textarea, #step5-content textarea')];
+          [...app.document.querySelectorAll('#step3-content textarea, #ciphertext-content textarea, #peerCiphertext-content textarea, #step5-content textarea')];
         assert(futureTextareas().every((field) => !field.value),
           'A future step contained data on startup');
         const stepControls = (step) =>
           [...app.document.querySelectorAll(`#step${step}-content button, #step${step}-content input, ` +
             `#step${step}-content select, #step${step}-content textarea`)];
         assert([1, 3, 5].every((step) =>
-          stepControls(step).length > 0 && stepControls(step).every((control) => control.matches(':disabled'))) &&
-          [2, 4].every((step) => app.document.getElementById(`step${step}-content`).hidden),
+          stepControls(step).length > 0 && stepControls(step).every((control) => control.matches(':disabled'))),
           'A future step contains an enabled control');
         const optionsPanel = app.document.querySelector('.exchange-options');
         const visibleSteps = [...app.document.querySelectorAll('#step-guide > .step-item')];
@@ -216,7 +224,7 @@
           ['ML-KEM-768', 'ML-KEM-768 (≈AES-192, NIST-Kat. 3)'],
           ['ML-KEM-1024', 'ML-KEM-1024 (≈AES-256, NIST-Kat. 5)'],
         ]) && JSON.stringify(optionLabels('kdfSelect')) === JSON.stringify([
-          ['HKDF-SHA3-512', 'HKDF-SHA3-512'], ['HKDF-SHA-512', 'HKDF-SHA-512'], ['BLAKE3', 'BLAKE3-KDF'],
+          ['BLAKE3', 'BLAKE3-KDF'], ['HKDF-SHA-512', 'HKDF-SHA-512'], ['HKDF-SHA3-512', 'HKDF-SHA3-512'],
         ]),
         'Algorithm options are missing their types or strength descriptions');
         const selectedAlgorithmText = (id) =>
@@ -237,13 +245,25 @@
         'Partner inputs are not in separate, always-open status boxes');
         app.setLanguage('en');
         assert(partnerBoxes.every((box) => box.querySelector('.step-status-heading').textContent === 'Partner input') &&
-          optionLabels('kdfSelect').at(-1)[1] === 'BLAKE3-KDF' &&
+          optionLabels('kdfSelect')[0][1] === 'BLAKE3-KDF' &&
           optionLabels('pqSelect').every(([, label]) => label.includes('NIST cat.')) &&
           selectedAlgorithmText('kdfSelect') === app.document.getElementById('kdfSelect').selectedOptions[0].textContent &&
-          app.document.querySelector('[data-i18n="algorithmStrengthDescription"]').textContent ===
-            app.t('algorithmStrengthDescription'),
+          app.document.querySelector('[data-i18n="explain0Classical"]').textContent === app.t('explain0Classical'),
         'Algorithm descriptions or partner input headings did not follow the language change');
         app.setLanguage('de');
+        const keyFieldOrder = ['myPublicKeyXOut', 'myPublicKeyPQOut', 'myNonceOut', 'myPublicBundleOut'];
+        const keyLabel = (id) => app.document.getElementById(id).closest('[data-control]')
+          .querySelector('.field-label-text').textContent;
+        const classicalSelect = app.document.getElementById('classicalSelect');
+        classicalSelect.value = 'P-384';
+        app.updateFormatOptions();
+        assert(keyFieldOrder.every((id, index) => index === 0 ||
+          app.document.getElementById(keyFieldOrder[index - 1]).compareDocumentPosition(app.document.getElementById(id)) &
+            app.Node.DOCUMENT_POSITION_FOLLOWING) &&
+          keyLabel('myPublicKeyXOut') === 'P-384 Public Key' && keyLabel('myPublicKeyPQOut') === 'ML-KEM-1024 Public Key',
+          'Step 2 key fields are not ordered classical, PQC, nonce, bundle or not named after the selected algorithms');
+        classicalSelect.value = 'X448';
+        app.updateFormatOptions();
         const optionsLength = app.document.getElementById('maxLength');
         const optionsButton = app.document.getElementById('copyOptionsLinkButton');
         const shareButton = app.document.getElementById('shareOptionsLinkButton');
@@ -448,7 +468,7 @@
           previewStatusBox && previewStatusBox.tagName === 'SECTION' &&
           previewStatusBox.contains(mappingSelect) && previewStatusBox.contains(optionsLength) &&
           !previewStatusBox.querySelector('summary') &&
-          app.document.getElementById('previewStatus').textContent === app.t('previewGenerating'),
+          !app.document.getElementById('previewStatus'),
           'Configuration boxes do not have the expected initial state and contents');
         cryptographyOptions.querySelector('summary').click();
         assert(cryptographyOptions.open, 'Cryptography options cannot be expanded');
@@ -457,7 +477,6 @@
         assert(!app.document.querySelector('#previewLive, .field-status, .preview-live') &&
           app.document.getElementById('ciphertextStatus').closest('.step-status'),
           'Exchange fields still contain obsolete status captions');
-        const previewCount = app.document.querySelector('[data-character-count-for="secretPreview"]');
         assert(optionsPanel.compareDocumentPosition(app.document.getElementById('step-1')) &
           app.Node.DOCUMENT_POSITION_FOLLOWING, 'Options do not precede the steps');
         assert(optionsPanel.contains(mappingSelect) && optionsPanel.contains(optionsLength) &&
@@ -475,15 +494,18 @@
         const previewLabelText = () => app.document.getElementById('previewSecretLabel').textContent;
         assert(previewLabelText() ===
           'Geheimnis-Vorschau' &&
-          previewCount.textContent.endsWith(` · ${preview.value.length} Zeichen`) &&
           preview.getAttribute('aria-describedby') === 'previewNotice' &&
           app.getComputedStyle(preview).userSelect === 'none' &&
+          app.getComputedStyle(preview).pointerEvents === 'none' && preview.tabIndex === -1 &&
           !preview.dispatchEvent(new app.ClipboardEvent('copy', { bubbles: true, cancelable: true })),
-          'Preview label, count or copy protection is incorrect');
+          'Preview label or selection and copy protection is incorrect');
+        preview.setSelectionRange(0, 5);
+        preview.dispatchEvent(new app.Event('select'));
+        assert(preview.selectionStart === preview.selectionEnd, 'A preview selection was not cleared');
         const previewLabel = app.document.getElementById('previewSecretLabel');
         const previewTooltip = app.document.getElementById('previewNotice');
         assert(previewLabel.textContent === 'Geheimnis-Vorschau' &&
-          previewTooltip.textContent === 'Demonstriert nur die Darstellung mittels Base58' &&
+          previewTooltip.textContent === 'Demonstriert die Darstellung mittels Base58' &&
           previewLabel.closest('label').title === previewTooltip.textContent &&
           previewLabel.getAttribute('aria-describedby') === previewTooltip.id &&
           preview.getAttribute('aria-labelledby') === 'previewSecretLabel' &&
@@ -542,6 +564,11 @@
         }
         const randomDescriptor = Object.getOwnPropertyDescriptor(app.crypto, 'getRandomValues');
         const previewBytes = Uint8Array.from({ length: 32 }, (_, i) => i);
+        const secretCounter = app.document.querySelector('[data-character-count-for="finalPasswordOut"]');
+        const previewCount = {
+          get textContent() { app.displayElement('finalPasswordOut', preview.value); return secretCounter.textContent; },
+          get title() { app.displayElement('finalPasswordOut', preview.value); return secretCounter.title; },
+        };
         const poolBeforePreview = app.eval('Array.from(entropyPool.pool).join(",")');
         try {
           Object.defineProperty(app.crypto, 'getRandomValues', {
@@ -562,9 +589,8 @@
           optionsLength.value = '43';
           app.updateFormatOptions();
           assert(previewCount.textContent === '32,3 Bytes · 43 Zeichen' &&
-            previewTooltip.textContent === 'Demonstriert nur die Darstellung mittels Base64url' &&
+            previewTooltip.textContent === 'Demonstriert die Darstellung mittels Base64url' &&
             previewLabel.closest('label').title === previewTooltip.textContent &&
-            preview.closest('[data-control]').querySelector('.field-description').textContent === 'Zufallsbits · Base64url' &&
             app.document.getElementById('finalPasswordOut').closest('[data-control]')
               .querySelector('.field-description').textContent === 'HKDF-SHA3-512 · Base64url',
             'Base64url did not show capacity or the data description stayed stale');
@@ -601,27 +627,23 @@
           optionsLength.value = '64';
           app.updateFormatOptions();
           assert(preview.value === apiForVectors.sampleSharedSecret('BLAKE3', previewBytes, alphabets.hex, 64) &&
-            previewCount.textContent === '32 Bytes · 64 Zeichen' &&
             app.eval('Array.from(entropyPool.pool).join(",")') === poolBeforePreview &&
             !app.eval('appState.secrets.rawPassword') && !app.eval('appState.keys.publicBundle'),
             'Preview lost bytes or modified exchange state');
+          app.clearElementById('finalPasswordOut');
           Object.defineProperty(app.crypto, 'getRandomValues', {
             configurable: true,
             value: () => { throw new Error('Random generation failed'); },
           });
           app.updateFormatOptions();
-          assert(!preview.value && previewCount.textContent === '0 Bytes · 0 Zeichen' &&
-            previewCount.title === app.t('encodingCapacityDescription') &&
-            app.document.getElementById('previewStatus').textContent === app.t('previewUnavailable') &&
-            optionsHint.classList.contains('error'),
+          assert(!preview.value && optionsHint.classList.contains('error'),
             'Preview generation failure was not displayed');
         } finally {
           if (randomDescriptor) Object.defineProperty(app.crypto, 'getRandomValues', randomDescriptor);
           else delete app.crypto.getRandomValues;
         }
         app.updateFormatOptions();
-        assert(preview.value.length === 64 && !optionsHint.classList.contains('error') &&
-          app.document.getElementById('previewStatus').textContent === app.t('previewGenerating'),
+        assert(preview.value.length === 64 && !optionsHint.classList.contains('error'),
           'Preview did not recover after random generation failure');
         const previousPreview = preview.value;
         app.eval('entropyPool.absorb(new Uint8Array([1]))');
@@ -1194,12 +1216,12 @@
         rejects(encodeBytes(raw.slice(0, -1)), 'invalidBundleFormat');
         rejects(encodeBytes(new Uint8Array([...raw, 0])), 'invalidBundleFormat');
         const counters = [...app.document.querySelectorAll('[data-character-count-for]')];
-        assert(counters.length === 9 && counters.filter((item) => item.dataset.characterCountFor !== 'finalPasswordOut').every((item) =>
+        assert(counters.length === 8 && counters.filter((item) => item.dataset.characterCountFor !== 'finalPasswordOut').every((item) =>
           item.parentElement.previousElementSibling?.id === item.dataset.characterCountFor &&
           app.getComputedStyle(item.parentElement).display === 'flex' &&
           app.getComputedStyle(item.parentElement).alignItems === 'flex-start' &&
           app.getComputedStyle(item).textAlign === 'right') &&
-          [...app.document.querySelectorAll('[data-control="input"], [data-control="output"], [data-control="preview"]')]
+          [...app.document.querySelectorAll('[data-control="input"], [data-control="output"]')]
             .filter((control) => !control.closest('#step-3'))
             .every((control) => {
               const heading = control.querySelector('.field-heading');
@@ -1236,12 +1258,11 @@
         assert(mappingSelect.value === 'base58', 'Language change altered the selected mapping');
         assert(app.document.querySelector('label[for="maxLength"]').textContent === 'Number of characters' &&
           previewLabelText() === 'Secret preview' &&
-          previewCount.textContent.endsWith(` · ${preview.value.length} characters`) &&
           app.document.querySelector('[data-i18n="yourPassword"]').textContent === 'Shared secret' &&
           app.document.querySelector('[data-i18n="copyPassword"]').textContent === 'Copy secret',
           'The character-count label was not translated');
         assert(previewLabel.textContent === 'Secret preview' &&
-          previewTooltip.textContent === 'Only demonstrates the representation using Base58' &&
+          previewTooltip.textContent === 'Demonstrates the representation using Base58' &&
           previewLabel.closest('label').title === previewTooltip.textContent,
           'The preview tooltip was not translated');
         assert(stepResets.every((button) => button.textContent === 'Reset' &&
@@ -1251,7 +1272,7 @@
           primaryButtons[1][0].textContent === 'Continue',
           'Reset actions were not translated');
         const explanations = [...app.document.querySelectorAll('.step-explanation')];
-        assert(explanations.length === 7 && explanations.every((el) => el.hidden),
+        assert(explanations.length === 5 && explanations.every((el) => el.hidden),
           'Steps did not start with explanations hidden');
         app.setExplanationsVisible(true);
         assert(explanations.filter((el) => el.id !== 'sharingExplanation')
@@ -1502,8 +1523,8 @@
             assert(Math.abs(bundleGap() - beforeLock) < 1,
               'The partner bundle field shifted after fixing the public bundle');
             app.setExplanationsVisible(true);
-            assert(app.document.querySelector('#step2-content .step-explanation').getBoundingClientRect().height > 0,
-              'The explanation after the fixed public bundle is not visible');
+            assert(app.document.querySelector('#step-1 .step-explanation').getBoundingClientRect().height > 0,
+              'The step explanation is not visible after fixing the public bundle');
             app.setExplanationsVisible(false);
           } finally {
             layoutFrame.hidden = true;
@@ -1702,8 +1723,8 @@
             assert(Math.abs(ciphertextGap() - beforeLock) < 1,
               'The partner ciphertext field shifted after fixing the ciphertext');
             app.setExplanationsVisible(true);
-            assert(app.document.querySelector('#step4-content .step-explanation').getBoundingClientRect().height > 0,
-              'The explanation after the fixed ciphertext is not visible');
+            assert(app.document.querySelector('#step-2 .step-explanation').getBoundingClientRect().height > 0,
+              'The step explanation is not visible after fixing the ciphertext');
             app.setExplanationsVisible(false);
           } finally {
             layoutFrame.hidden = true;
@@ -1899,7 +1920,6 @@
           app.document.getElementById('step-3').setAttribute('data-expanded', 'true');
           resultControls.hidden = false;
           resultControls.disabled = false;
-          sasSection.closest('.notice').querySelector('summary').click();
           sasTrigger.focus();
           assert(app.getComputedStyle(sasTooltip).visibility === 'visible',
             'SAS tooltip did not appear on keyboard focus');
@@ -2062,7 +2082,7 @@
         await waitFor(() => !!app.document.getElementById('finalPasswordOut').value,
           'Self-exchange did not automatically produce a password');
         computeButton.click();
-        assert(!sasSection.hidden && peerCiphertextInput.readOnly && !peerCiphertextInput.hasAttribute('aria-invalid') &&
+        assert(!resultControls.hidden && peerCiphertextInput.readOnly && !peerCiphertextInput.hasAttribute('aria-invalid') &&
           !resultHint.classList.contains('error') &&
           app.document.getElementById('step-2').classList.contains('completed') &&
           app.document.getElementById('step-3').classList.contains('active') && stepAccentIs(3, 1) &&
@@ -2196,7 +2216,7 @@
           assert(app.document.getElementById('step-1').classList.contains('active') &&
             step1Bundle.value && step1Bundle.value !== previousBundle &&
             futureTextareas().every((field) => !field.value) &&
-            sasSection.hidden &&
+            resultControls.hidden &&
             !app.eval('appState.secrets.rawPassword') && mappingSelect.matches(':disabled') &&
             preview.value === frozenPreview,
             'Starting again did not clear the exchange and retain the frozen options');
@@ -2209,8 +2229,7 @@
           assert(app.document.getElementById('step-2').classList.contains('active') &&
             app.document.getElementById('step-1').classList.contains('completed') &&
             step1Bundle.value === retainedBundle && peerInput.value === retainedPeerBundle && peerInput.readOnly &&
-            !app.document.getElementById('finalPasswordOut').value && sasSection.hidden &&
-            app.document.getElementById('step4-content').hidden &&
+            !app.document.getElementById('finalPasswordOut').value && resultControls.hidden &&
             app.document.getElementById('step5-content').hidden &&
             !app.document.getElementById('ciphertextDraft').hidden && !ciphertextCopyButton.disabled &&
             !app.eval('appState.locks.ciphertextLocked'),
@@ -2324,9 +2343,21 @@
             const lines = field.rows === 3 ? 3 : Number(field.style.getPropertyValue('--output-lines'));
             return lines >= 2 && hasExactHeight(field, lines);
           }), 'Output heights did not follow a font-size change');
+          await new Promise((resolve) => layoutApp.requestAnimationFrame(() => layoutApp.setTimeout(resolve, 50)));
+          const sameLengthShortValue = (field) => 'abc'.padEnd(field.value.length, ' ');
+          dynamic.forEach((field) => layoutApp.displayElement(field.id, sameLengthShortValue(field)));
+          assert(dynamic.every((field) => field.hasAttribute('data-multiline-output')),
+            'A regenerated value with the same length shrank its field and would flicker');
           dynamic.forEach((field) => layoutApp.displayElement(field.id, 'abc'));
           assert(dynamic.every((field) => !field.hasAttribute('data-multiline-output')),
-            'Outputs did not return to the single-line layout after shortening their values');
+            'A shorter value kept a stale multiline height');
+          dynamic.forEach((field) => {
+            layoutApp.displayElement(field.id, 'M'.repeat(64));
+            layoutApp.clearElementById(field.id);
+            layoutApp.displayElement(field.id, 'abc'.padEnd(64, ' '));
+          });
+          assert(dynamic.every((field) => !field.hasAttribute('data-multiline-output')),
+            'Outputs did not return to the single-line layout after being cleared');
           dynamic.forEach((field) => layoutApp.displayElement(field.id, 'M'.repeat(64)));
           assert(dynamic.every((field) => field.hasAttribute('data-multiline-output')),
             'Outputs did not update their heights when their values wrapped again');
@@ -2693,7 +2724,7 @@
           bundlePaste.click();
           assert(field('step-1').classList.contains('active') && !bundleInput.value &&
             !field('peerCiphertextIn').value && !field('myCiphertextOut').value &&
-            !field('finalPasswordOut').value && field('sasSection').hidden &&
+            !field('finalPasswordOut').value && field('step5-content').hidden &&
             field('myPublicBundleOut').value === retainedBundle && field('generateSecretButton').disabled &&
             bundlePaste.textContent === 'Paste',
             'Clearing an earlier partner bundle did not invalidate dependent ciphertext and result');
@@ -3064,8 +3095,6 @@
             'Entropy reset fixture did not collect input');
           field('startExchangeButton').click();
           assert(entropyResets.join(',') === 'step-1', 'Starting the exchange did not activate a fresh entropy pool');
-          assert(field('previewStatus').textContent === completionApp.t('previewStopped'),
-            'The preview status did not indicate that generation stopped after starting');
           collector.recordText('additional random input');
           const retainedPool = collector.pool.pool.slice();
           const retainedCount = collector.pool.getEventCount();
@@ -3099,7 +3128,7 @@
           completionApp.NobleHashes.expand = expand;
           await completionApp.computeSharedSecret();
           assert(field('step-2').classList.contains('active') && field('step5-content').hidden &&
-            field('sasSection').hidden && !field('computeSharedSecretButton').hidden &&
+            field('step5-content').hidden && !field('computeSharedSecretButton').hidden &&
             !field('computeSharedSecretButton').disabled &&
             field('computeSharedSecretButton').textContent === completionApp.t('showSecret'),
             'Background calculation navigated away or did not offer Show secret');
@@ -3116,7 +3145,7 @@
             field('finalPasswordOut').value && field('finalPasswordOut').closest('.step-item') === resultStep &&
             field('sasFingerprint').closest('.step-item') === resultStep &&
             !field('sasFingerprint').closest('.notice') && /^[a-z]{4}-[a-z]{4}$/.test(field('sasFingerprint').textContent) &&
-            field('sasSection').closest('.step-item') === resultStep && !field('sasSection').hidden &&
+            !field('step5-content').hidden &&
             field('step5-hint-box').hidden && field('computeSharedSecretButton').hidden,
             'Successful retry did not display a clean Completion with visible secret and SAS');
           const actions = [...resultStep.querySelectorAll('.step-actions button')].filter((button) => !button.hidden);
@@ -3151,8 +3180,7 @@
               completionApp.getComputedStyle(field('finalPasswordOut')).color &&
             completionApp.getComputedStyle(secretControl.querySelector('.field-heading')).display === 'none' &&
             completionApp.getComputedStyle(secretControl.querySelector('.output-actions')).display === 'none' &&
-            field('sasSection').closest('.notice').hidden &&
-            field('sasSection').closest('[data-notice-group]').hidden &&
+            field('step-3').querySelector('.step-explanation').hidden &&
             completionApp.document.activeElement === resultStep.querySelector('.step-header') &&
             secretControl.hidden && !field('secretMask').hidden && !eye.matches(':disabled') &&
             eye.getAttribute('aria-pressed') === 'false' && eye.getAttribute('aria-label') === completionApp.t('revealSecret'),
@@ -3174,12 +3202,11 @@
             eye.getAttribute('aria-label') === 'Show secret' && field('finalPasswordOut').value === originalSecret,
             'The eye button did not mask the secret again');
           completionApp.setExplanationsVisible(true);
-          assert(!field('sasSection').closest('.notice').hidden &&
-            !field('sasSection').closest('[data-notice-group]').hidden,
+          assert(!field('step-3').querySelector('.step-explanation').hidden &&
+            field('step-3').querySelector('.step-explanation').textContent.includes(completionApp.t('explain3Sas')),
             'Enabling explanations did not show the SAS comparison guidance');
           completionApp.setExplanationsVisible(false);
-          assert(field('sasSection').closest('.notice').hidden &&
-            field('sasSection').closest('[data-notice-group]').hidden,
+          assert(field('step-3').querySelector('.step-explanation').hidden,
             'Disabling explanations did not restore the minimalist Completion');
           completionApp.setLanguage('de');
           let copied;
@@ -3318,7 +3345,7 @@
           assert(entropyResets.join(',') === 'step-1,step-2,step-3,step-2',
             'Returning to the partial-secret step did not activate a fresh entropy pool');
           assert(field('step-2').classList.contains('active') && field('step5-content').hidden &&
-            !field('finalPasswordOut').value && field('sasSection').hidden && field('completion-success').hidden &&
+            !field('finalPasswordOut').value && field('step5-content').hidden && field('completion-success').hidden &&
             field('sas-share-hint').hidden && copy.matches(':disabled') && sasCopy.matches(':disabled') &&
             secretControl.hidden && !field('secretMask').hidden && eye.matches(':disabled') &&
             eye.getAttribute('aria-pressed') === 'false',
@@ -3326,7 +3353,7 @@
           input('peerCiphertextIn', field('myCiphertextOut').value);
           await completionApp.resetCiphertextStep();
           await new Promise((resolve) => setTimeout(resolve, 0));
-          assert(field('step5-content').hidden && !field('finalPasswordOut').value && field('sasSection').hidden,
+          assert(field('step5-content').hidden && !field('finalPasswordOut').value && field('step5-content').hidden,
             'A stale calculation reopened Completion after reset');
           input('peerCiphertextIn', field('myCiphertextOut').value);
           await waitFor(() => !field('computeSharedSecretButton').disabled && !field('computeSharedSecretButton').hidden,
@@ -3442,7 +3469,7 @@
             await expectPrimaryStepColor(happyApp, 2, 'computeSharedSecretButton');
             expectHeight(2, ciphertextHeight);
             assert(field('step-2').classList.contains('active') && field('step5-content').hidden &&
-              field('sasSection').hidden && !field('computeSharedSecretButton').hidden &&
+              field('step5-content').hidden && !field('computeSharedSecretButton').hidden &&
               !field('computeSharedSecretButton').disabled &&
               field('computeSharedSecretButton').textContent === happyApp.t('showSecret'),
               'Happy path navigated automatically or did not offer Show secret');
@@ -3511,7 +3538,7 @@
           assert(expectedKeys.every((key) => shownKeys.has(key)) && shownKeys.size === expectedKeys.length &&
             steps[0].querySelector('[data-notice-key="previewFailed"]') &&
             steps[1].querySelector('[data-notice-key="peerBundleFormatValid"]') &&
-            steps[3].querySelector('[data-notice-key="sasNotice"]'),
+            steps[3].querySelector('[data-notice-key="sasNotReady"]'),
             'The notice gallery omitted a message or placed a step-specific message incorrectly');
           const lengthMessage = review.document.querySelector('[data-notice-key="invalidCiphertextLength"]');
           assert(lengthMessage.textContent.includes('1567') && lengthMessage.textContent.includes('1568'),
@@ -3524,7 +3551,6 @@
           assert(review.document.documentElement.lang === 'en' &&
             boxes.every((box) => !box.open) &&
             steps[0].querySelector('[data-notice-group="error"] .notice-heading').textContent === 'Error' &&
-            review.document.querySelector('[data-notice-key="sasNotice"] p').textContent === review.t('sasNotice') &&
             review.document.querySelector('[data-notice-key="noticeUnexpected"]').textContent.includes('Test failure'),
             'The notice gallery did not translate details while preserving collapsed boxes');
           review.document.getElementById('expandNotices').click();

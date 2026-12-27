@@ -11,8 +11,10 @@ keep those options locked. Incomplete links still require a manual start.
 Configuration links, fixed public bundles, and encrypted partial secrets can be
 copied or shared through the browser's native share dialog. Unsupported share
 buttons are hidden.
-When explanations are enabled, a final section explains current sharing
-restrictions; no informational notice boxes are shown for these restrictions.
+When explanations are enabled, each of the four steps starts with exactly one
+explanation box tailored to the current workflow, and a final section explains
+current sharing restrictions; no informational notice boxes are shown for these
+restrictions or for SAS comparison guidance.
 Copying is offered when native sharing is unavailable or fails. Continue is the
 primary action in step 2, disabled until the local output is fixed and the
 partner input is valid. Step 2 generates the partial secret when Continue is pressed.
@@ -21,9 +23,11 @@ navigating away. Continue remains visible but disabled until calculation succeed
 then opens step 4. After a calculation failure, Continue allows retrying it.
 Step 1 groups cryptography in an initially collapsed box and output in an
 always-open box. The output box contains the independently generated secret
-preview and reports when it is running, stopped, or unavailable.
-Algorithm choices show approximate classical ECC strengths and NIST PQC
-categories with their AES benchmarks; these are not guarantees for the exchange.
+preview without data description, length counter, or status line; its tooltip
+names the selected mapping. The preview cannot be selected, focused, or copied.
+Algorithm choices show published classical strength estimates with NIST tiers
+and NIST PQC categories with their AES benchmarks; the step 1 explanation
+describes these labels. They are not guarantees for the exchange.
 KDF strength depends on its input and output rather than a fixed bit count.
 Steps 2 and 3 place the partner input in a separate, always-open status box.
 Completion uses separate centered cards: a green result card with a short
@@ -33,7 +37,7 @@ the full output. The secret stays centered independently of the eye button,
 which moves below it on narrow screens. Copy secret always copies the actual result, even while masked.
 New results and resets restore masking. This is visual masking, not encryption.
 The SAS code remains visible in its own card below the result, with comparison guidance
-in its tooltip and under Explanations; successful calculation
+in its tooltip and in the step 4 explanation; successful calculation
 does not authenticate the partner. The footer offers Copy secret and either
 Share verification code or Copy verification code, using the same share-error
 fallback as the exchange steps. Only the displayed SAS is copied or shared, never
@@ -188,6 +192,9 @@ Wrapped one-line output fields adapt to the available width; public-key and
 nonce outputs show up to three lines, while the preview and shared secret grow
 to fit their contents. Multiline output areas use whole line heights plus half
 the line spacing. Existing three-line exchange fields remain scrollable.
+Continuously regenerated output fields and the secret preview keep their tallest
+line count for values of the same length, so their height does not flicker;
+clearing the output, a width change, or a different length recalculates it.
 Steps use a consistent one-rem gap between content sections, tighter half-rem
 gaps within notice stacks, and separated action footers with compact buttons.
 

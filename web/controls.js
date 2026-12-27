@@ -1,4 +1,6 @@
 const outputWidths = new WeakMap();
+// Regenerated values of the same length keep their tallest height until the field is cleared or resized.
+const retainedOutputLines = new WeakMap();
 const outputResizeObserver = new ResizeObserver((entries) => {
   entries.forEach(({ target, contentRect }) => {
     if (outputWidths.get(target) === contentRect.width) return;
@@ -24,11 +26,20 @@ function updateOutputFieldHeight(field) {
   field.style.setProperty('padding-bottom', '0');
   field.style.setProperty('field-sizing', 'fixed');
   field.style.setProperty('overflow-y', 'hidden');
-  const lines = Math.max(1, Math.round(field.scrollHeight / lineHeight));
+  let lines = Math.max(1, Math.round(field.scrollHeight / lineHeight));
   saved.forEach(([name, value, priority]) => {
     if (value) field.style.setProperty(name, value, priority);
     else field.style.removeProperty(name);
   });
+  if (field.matches('[data-control="output"] textarea, [data-control="preview"] textarea') && field.value) {
+    const width = field.offsetWidth;
+    const length = field.value.length;
+    const retained = retainedOutputLines.get(field);
+    if (retained?.width === width && retained.length === length) lines = Math.max(lines, retained.lines);
+    retainedOutputLines.set(field, { width, length, lines });
+  } else {
+    retainedOutputLines.delete(field);
+  }
 
   if (lines === 1) {
     delete field.dataset.multilineOutput;
@@ -85,12 +96,16 @@ function initializeControls(inputActions, selectActions, copyAction, resetAction
     if (label) labelTarget.dataset.i18n = label;
     else labelTarget.textContent = labelText;
     const description = content.querySelector('.field-description');
-    if (lengthKind === 'secret') description.dataset.secretDescriptionFor = fieldId;
-    else if (meta) description.dataset.i18n = meta;
-    else description.textContent = metaText;
+    if (description) {
+      if (lengthKind === 'secret') description.dataset.secretDescriptionFor = fieldId;
+      else if (meta) description.dataset.i18n = meta;
+      else description.textContent = metaText;
+    }
     const counter = content.querySelector('.output-count');
-    counter.dataset.characterCountFor = fieldId;
-    counter.dataset.i18nTitle = lengthKind === 'secret' ? 'encodingCapacityDescription' : 'decodedLengthDescription';
+    if (counter) {
+      counter.dataset.characterCountFor = fieldId;
+      counter.dataset.i18nTitle = lengthKind === 'secret' ? 'encodingCapacityDescription' : 'decodedLengthDescription';
+    }
     if (control === 'input') {
       const { error, inputAction } = container.dataset;
       if (!error || !Object.hasOwn(inputActions, inputAction)) {
@@ -102,6 +117,11 @@ function initializeControls(inputActions, selectActions, copyAction, resetAction
       field.readOnly = true;
       if (control === 'preview') {
         field.addEventListener('copy', (event) => event.preventDefault());
+        const collapseSelection = () => {
+          if (field.selectionStart !== field.selectionEnd) field.setSelectionRange(field.selectionEnd, field.selectionEnd);
+        };
+        field.addEventListener('select', collapseSelection);
+        document.addEventListener('selectionchange', collapseSelection);
       } else {
         const { copy, copyId, copyLabel, copyTarget } = container.dataset;
         if (!['always', 'fixed', 'conditional'].includes(copy)) {

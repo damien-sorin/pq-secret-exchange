@@ -1,45 +1,35 @@
 // This protocol's output length is fixed; changing it affects interoperability.
 const SHARED_SECRET_BYTES = 32;
 
-/**
- * Derive final shared secret from dual-entropy hybrid scheme
- * Combines ML-KEM (quantum-resistant) + X25519 (classical proven)
- * 
- * @param {Object} params - {
- *   pqSharedSecretA, pqSharedSecretB,     // ML-KEM shared secrets (Alice/Bob order)
- *   classicalSharedSecret,                 // X25519 shared secret
- *   nonceA, nonceB,                        // Fresh nonces (prevent replay)
- *   publicBundleA, publicBundleB,          // Public key bundles
- *   ciphertextA, ciphertextB              // Ciphertexts (prevent substitution)
- * }
- * @returns {Promise<Uint8Array>} 256-bit hybrid shared secret
- */
-async function deriveHybridSecret(params) {
+async function deriveHybridSecrets(params) {
   const {
-    pqSharedSecretA, pqSharedSecretB,
-    classicalSharedSecret,
-    nonceA, nonceB,
-    publicBundleA, publicBundleB,
-    ciphertextA, ciphertextB
+    pqSharedSecretA, pqSharedSecretB, classicalSharedSecret,
+    publicBundleA, publicBundleB, ciphertextA, ciphertextB
   } = params;
+  for (const [value, length] of [
+    [pqSharedSecretA, 32], [pqSharedSecretB, 32], [classicalSharedSecret, 32],
+    [publicBundleA, 1632], [publicBundleB, 1632],
+    [ciphertextA, 1568], [ciphertextB, 1568]
+  ]) {
+    if (!value || value.length !== length) throw new Error('Invalid hybrid derivation input length');
+  }
 
-  // Protocol label for domain separation
-  const label = new TextEncoder().encode(
-    "Dual-Entropy-Hybrid-ML-KEM-1024-X25519-SHA3-512-v1"
-  );
-
-  // Transcript binding all relevant values
+  const encoder = new TextEncoder();
   const transcript = concatBytes(
-    label,
-    pqSharedSecretA,              // ✓ Quantum-resistant component
-    pqSharedSecretB,              // ✓ Role-ordered (prevents role confusion)
-    classicalSharedSecret,         // ✓ Classical component
-    nonceA, nonceB,                // ✓ Replay prevention
-    publicBundleA, publicBundleB, // ✓ Party identification
-    ciphertextA, ciphertextB      // ✓ Ciphertext binding
+    encoder.encode('PQ-Secret-Exchange-HKDF-SHA512-v1'),
+    publicBundleA, publicBundleB, ciphertextA, ciphertextB
   );
-
-  // Final hash to symmetric key (256-bit)
-  const hashBuffer = await crypto.subtle.digest('SHA-512', transcript);
-  return new Uint8Array(hashBuffer.slice(0, SHARED_SECRET_BYTES));
+  const ikm = concatBytes(pqSharedSecretA, pqSharedSecretB, classicalSharedSecret);
+  let prk;
+  try {
+    const salt = new Uint8Array(await crypto.subtle.digest('SHA-512', transcript));
+    prk = HKDF_SHA512.extract(ikm, salt);
+    return {
+      secret: HKDF_SHA512.expand(prk, encoder.encode('shared-secret'), SHARED_SECRET_BYTES),
+      sasMaterial: HKDF_SHA512.expand(prk, encoder.encode('sas'), SHARED_SECRET_BYTES)
+    };
+  } finally {
+    ikm.fill(0);
+    if (prk) prk.fill(0);
+  }
 }

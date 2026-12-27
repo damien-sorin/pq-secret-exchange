@@ -7,7 +7,7 @@ const CryptoAPI = {
   // Key derivation
   SHARED_SECRET_BYTES,
   generateSeed,
-  deriveHybridSecret,
+  deriveHybridSecrets,
   
   // Hash functions
   shake256,

@@ -166,7 +166,7 @@
           <ul>
             <li data-i18n="step5Item1">Dein geheimer ML-KEM-Schlüssel leitet daraus das zweite Teilgeheimnis ab.</li>
             <li data-i18n="step5Item2">Beide ML-KEM-Anteile und der X25519-Anteil werden mit den öffentlichen Austauschdaten kombiniert.</li>
-            <li data-i18n="step5Item3">Aus diesen Daten wird mit SHA-512 das gemeinsame Geheimnis abgeleitet.</li>
+            <li data-i18n="step5Item3">Aus diesen Daten werden mit HKDF-SHA-512 das gemeinsame Geheimnis und ein separater Prüfcode abgeleitet.</li>
             <li data-i18n="step5Item4">Wählt beide dasselbe Zeichenmapping und dieselbe Zeichenanzahl. Bit/Z. bezeichnet die theoretische Kapazität pro Zeichen, nicht die garantierte Stärke. Eine kürzere Darstellung kann die Stärke verringern.</li>
             <li data-i18n="step5Item5">Vergleicht den Prüfcode über einen unabhängigen, vertrauenswürdigen Kanal. Ein passender kurzer Prüfcode bietet keine absolute Sicherheit.</li>
           </ul>
@@ -301,18 +301,20 @@
 
   <!-- JavaScript: Crypto implementations, then API layer, then app logic -->
   <!-- Cache busters added to force fresh load -->
-  <script src="libs/sha3.js?v=1.0"></script>
-  <script src="libs/ext/noble-hashes.js?v=1.0"></script>
+  <script src="libs/ext/noble-hashes.js?v=1.1"></script>
+  <script src="libs/ext/noble-curves.js?v=1.0"></script>
   <script src="libs/ext/noble-post-quantum.js?v=1.0"></script>
   <script src="libs/encoding.js?v=1.0"></script>
+  <script src="libs/sha3.js?v=1.1"></script>
   <script src="libs/entropy.js?v=1.0"></script>
-  <script src="libs/x25519.js?v=1.0"></script>
+  <script src="libs/x25519.js?v=1.1"></script>
   <script src="libs/ml-kem.js?v=1.0"></script>
-  <script src="libs/hybrid-secret.js?v=1.1"></script>
-  <script src="libs/crypto-api.js?v=1.1"></script>
-  <script src="translations.js?v=4.61"></script>
+  <script src="libs/hkdf.js?v=1.0"></script>
+  <script src="libs/hybrid-secret.js?v=1.2"></script>
+  <script src="libs/crypto-api.js?v=1.2"></script>
+  <script src="translations.js?v=4.62"></script>
   <script src="notices.js?v=1.18"></script>
   <script src="controls.js?v=1.14"></script>
-  <script src="app.js?v=4.67"></script>
+  <script src="app.js?v=4.68"></script>
 </body>
 </html>

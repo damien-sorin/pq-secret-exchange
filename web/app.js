@@ -41,7 +41,7 @@ const appState = {
     classical: null,
     final: null,
     rawPassword: null,
-    sasDigest: null,
+    sasMaterial: null,
   },
   ciphertextReady: false,
   generationEventCounts: {
@@ -484,7 +484,7 @@ function resetStepContent(stepNum) {
       appState.secrets.pqFromPeer = null;
       appState.secrets.final = null;
       appState.secrets.rawPassword = null;
-      appState.secrets.sasDigest = null;
+      appState.secrets.sasMaterial = null;
       
       const peerCiphertextInput = getElement('peerCiphertextIn');
       validatedPeerCiphertextValue = null;
@@ -935,7 +935,7 @@ function updatePeerCiphertextActionUI() {
 }
 
 function showSharedSecret() {
-  if (appState.completed.has(5) && appState.secrets.rawPassword && appState.secrets.sasDigest) {
+  if (appState.completed.has(5) && appState.secrets.rawPassword && appState.secrets.sasMaterial) {
     secretVisible = false;
     goToStep(5);
   } else {
@@ -983,12 +983,10 @@ async function computeSharedSecret() {
     const ssPqB = localFirst ? appState.secrets.pq : pqFromPeer;
     
     // Derive final hybrid secret
-    const finalSecret = await CryptoAPI.deriveHybridSecret({
+    const { secret: finalSecret, sasMaterial } = await CryptoAPI.deriveHybridSecrets({
       pqSharedSecretA: ssPqA,
       pqSharedSecretB: ssPqB,
       classicalSharedSecret: appState.secrets.classical,
-      nonceA: localFirst ? appState.keys.nonce : appState.peer.nonce,
-      nonceB: localFirst ? appState.peer.nonce : appState.keys.nonce,
       publicBundleA: localFirst ? appState.keys.publicBundle : appState.peer.bundle,
       publicBundleB: localFirst ? appState.peer.bundle : appState.keys.publicBundle,
       ciphertextA: localFirst ? peerCtToMe : myCiphertext,
@@ -996,13 +994,11 @@ async function computeSharedSecret() {
     });
     
     if (attempt !== peerCiphertextAttempt || appState.currentStep < 4) return;
-    const sasDigest = await deriveSASDigest(finalSecret);
-    if (attempt !== peerCiphertextAttempt || appState.currentStep < 4) return;
     field.readOnly = true;
     appState.secrets.pqFromPeer = pqFromPeer;
     appState.secrets.final = finalSecret;
     appState.secrets.rawPassword = finalSecret;
-    appState.secrets.sasDigest = sasDigest;
+    appState.secrets.sasMaterial = sasMaterial;
     
     // Prepare the result without leaving the exchange step.
     appState.completed.add(4);
@@ -1037,19 +1033,13 @@ function displayPasswordOutput({ mapping, length }) {
 // 6. STEP 5: DISPLAY & ENCODING
 // ============================================================================
 
-async function deriveSASDigest(secret) {
-  const label = new TextEncoder().encode('PQ-KEM-SAS-v1');
-  const digest = await crypto.subtle.digest('SHA-256', CryptoAPI.concatBytes(label, secret));
-  return new Uint8Array(digest);
-}
-
 /**
  * Display the SAS fingerprint independently of the shared-secret mapping
  */
 function updateSASFingerprint() {
-  if (!appState.secrets.sasDigest) return;
+  if (!appState.secrets.sasMaterial) return;
   
-  const sas = CryptoAPI.encodeToAlphabet(appState.secrets.sasDigest, 'abcdefghijklmnopqrstuvwxyz', 8);
+  const sas = CryptoAPI.encodeToAlphabet(appState.secrets.sasMaterial, 'abcdefghijklmnopqrstuvwxyz', 8);
   getElement('sasFingerprint').textContent = `${sas.slice(0, 4)}-${sas.slice(4)}`;
   updateCompletionUI();
 }
@@ -1061,7 +1051,7 @@ function clearSASFingerprint() {
 }
 
 function isSASReady() {
-  return appState.currentStep === 5 && appState.completed.has(5) && !!appState.secrets.sasDigest &&
+  return appState.currentStep === 5 && appState.completed.has(5) && !!appState.secrets.sasMaterial &&
     /^[a-z]{4}-[a-z]{4}$/.test(getOutputText('sasFingerprint'));
 }
 

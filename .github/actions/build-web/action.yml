@@ -7,7 +7,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        for package in noble-hashes noble-post-quantum; do
+        for package in noble-hashes noble-curves noble-post-quantum; do
           npm ci --no-audit --no-fund --prefix "web/build/$package"
           npm run build --prefix "web/build/$package"
         done

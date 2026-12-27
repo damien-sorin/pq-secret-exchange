@@ -150,7 +150,7 @@ Field labels remain on one line and use an ellipsis when space is limited;
 hovering over a label shows its complete localized text.
 The secret-preview label instead explains the currently selected mapping in its tooltip.
 The preview describes random bits and the selected mapping; the derived secret
-describes SHA-512 and the mapping. Public bundles describe their components as
+describes HKDF-SHA-512 and the mapping. Public bundles describe their components as
 `ML-KEM-1024|X25519|Nonce · Base64`. Both encrypted partial-secret fields use
 `ML-KEM-1024 · Base64`.
 Their lengths are shown at the bottom right; exchange and final-secret copy
@@ -173,6 +173,22 @@ the line spacing. Existing three-line exchange fields remain scrollable.
 Steps use a consistent one-rem gap between content sections, tighter half-rem
 gaps within notice stacks, and separated action footers with compact buttons.
 
+## Hybrid derivation
+
+The public bundles are ordered lexicographically by their bytes; ciphertexts
+break ties. Each ordered ML-KEM secret and ciphertext belongs to the recipient
+of that ciphertext. The SHA-512 salt hashes the UTF-8 label
+`PQ-Secret-Exchange-HKDF-SHA512-v1`, followed by the two ordered 1632-byte
+public bundles and the two corresponding 1568-byte ciphertexts. Nonces are
+already included in the public bundles.
+
+HKDF-SHA-512 extracts from the concatenation of the two ordered 32-byte ML-KEM
+secrets and the 32-byte X25519 secret. HKDF-Expand derives two separate 32-byte
+values using the UTF-8 info strings `shared-secret` and `sas`. The former is
+the raw shared secret; the first eight bytes of the latter map to the SAS
+letters using each byte modulo 26. This derivation is not compatible with
+earlier alpha versions and is an application-specific protocol.
+
 ## Develop
 
 Development takes place on `dev`; `main` is reserved for stable releases.
@@ -182,13 +198,17 @@ With Node.js 20.19 or later, build them from the `web` directory:
 ```sh
 npm ci --prefix build/noble-hashes
 npm run build --prefix build/noble-hashes
+npm ci --prefix build/noble-curves
+npm run build --prefix build/noble-curves
 npm ci --prefix build/noble-post-quantum
 npm run build --prefix build/noble-post-quantum
 ```
 
 The bundles and their licenses are generated in `libs/ext/` and are not
-checked in. To serve the application locally from `web`, for example with
-Python:
+checked in. ML-KEM, X25519, SHA-3/SHAKE and HKDF use the bundled Noble
+implementations; the SHA-512 transcript digest uses Web Crypto. The entropy
+pool and protocol orchestration remain application-specific. To serve the
+application locally from `web`, for example with Python:
 
 ```sh
 python -m http.server 8000

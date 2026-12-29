@@ -17,4 +17,4 @@ participants need compatible application versions.
 
 ## License
 
-[MIT](LICENSE). Third-party licenses are included in the release ZIP.
+[MIT](LICENSE). Third-party licenses are included in the release archives.

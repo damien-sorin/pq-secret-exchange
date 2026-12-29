@@ -2,8 +2,8 @@
 
 ## Run and self-host
 
-The [release ZIP](https://github.com/damien-sorin/pq-secret-exchange/releases)
-contains the complete static website and third-party licenses. Extract it to a
+The [release archives](https://github.com/damien-sorin/pq-secret-exchange/releases)
+contain the complete static website and third-party licenses. Extract one to a
 static web server; no application server or Node.js is needed at runtime.
 Use HTTPS for network hosting, or localhost for local development.
 Links with all five valid exchange options start the exchange automatically and
@@ -360,11 +360,12 @@ The browser tests check gallery coverage and placement against the registry.
 
 ## Releases
 
-Web tags use `YYYY-MM.N-web-alpha.N`, `YYYY-MM.N-web-beta.N`, or
-`YYYY-MM.N-web` for stable releases. Pre-release tags must point to a commit
+Web tags use `YYYY.MM.N-web-alphaN`, `YYYY.MM.N-web-betaN`, or
+`YYYY.MM.N-web` for stable releases. Pre-release tags must point to a commit
 reachable from `dev`; stable tags must be reachable from `main`.
 
-[GitHub Actions](../.github/workflows/release-web.yml) builds the release ZIP
+[GitHub Actions](../.github/workflows/release-web.yml) builds ZIP and tar.gz
+archives, each with a separate SHA-256 checksum file,
 and deploys the most recently published web release to `unstable/` and the
 most recent stable web release to the site root. The previous `stable/` path
 remains available. Pushes to `dev` also update `dev/` with the current

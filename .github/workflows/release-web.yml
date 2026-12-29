@@ -5,7 +5,7 @@ on:
     branches:
       - dev
     tags:
-      - '[0-9][0-9][0-9][0-9]-[0-9][0-9].*-web*'
+      - '[0-9][0-9][0-9][0-9].[0-9][0-9].*-web*'
 
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
         id: version
         shell: bash
         run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^[0-9]{4}-(0[1-9]|1[0-2])\.(0|[1-9][0-9]*)-web(-(alpha|beta)\.([1-9][0-9]*))?$ ]]; then
+          if [[ ! "$GITHUB_REF_NAME" =~ ^[0-9]{4}\.(0[1-9]|1[0-2])\.(0|[1-9][0-9]*)-web(-(alpha|beta)([1-9][0-9]*))?$ ]]; then
             echo "::error::Invalid web release tag: $GITHUB_REF_NAME"
             exit 1
           fi
@@ -54,17 +54,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir dist
+          mkdir dist release
           cp web/index.html web/styles.css web/*.js LICENSE dist/
           cp -R web/libs dist/libs
           jq -n --arg version "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" \
             '{version: $version, commit: $commit}' > dist/version.json
-          (cd dist && zip -qr "../$GITHUB_REF_NAME.zip" .)
+          name="${GITHUB_REPOSITORY##*/}-$GITHUB_REF_NAME"
+          (cd dist && zip -qr "../release/$name.zip" .)
+          tar -czf "release/$name.tar.gz" -C dist .
+          (cd release && sha256sum "$name.zip" > "$name.zip.sha256")
+          (cd release && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 
       - uses: actions/upload-artifact@v4
         with:
-          name: web-release-zip
-          path: ${{ github.ref_name }}.zip
+          name: web-release-assets
+          path: release/
           if-no-files-found: error
 
   release:
@@ -75,7 +79,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: web-release-zip
+          name: web-release-assets
 
       - name: Create GitHub release
         env:
@@ -88,10 +92,12 @@ jobs:
           if [[ "$PRERELEASE" == "true" ]]; then
             options+=(--prerelease --latest=false)
           fi
-          gh release create "$GITHUB_REF_NAME" "$GITHUB_REF_NAME.zip" \
+          name="${GITHUB_REPOSITORY##*/}-$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" \
+            "$name.zip" "$name.zip.sha256" "$name.tar.gz" "$name.tar.gz.sha256" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
-            --title "Web $GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
             --notes "Web release built from commit $GITHUB_SHA." \
             "${options[@]}"
 
@@ -127,8 +133,8 @@ jobs:
         run: |
           set -euo pipefail
           releases="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
-          pattern='^[0-9]{4}-(0[1-9]|1[0-2])\.(0|[1-9][0-9]*)-web(-(alpha|beta)\.[1-9][0-9]*)?$'
-          stable_pattern='^[0-9]{4}-(0[1-9]|1[0-2])\.(0|[1-9][0-9]*)-web$'
+          pattern='^[0-9]{4}\.(0[1-9]|1[0-2])\.(0|[1-9][0-9]*)-web(-(alpha|beta)[1-9][0-9]*)?$'
+          stable_pattern='^[0-9]{4}\.(0[1-9]|1[0-2])\.(0|[1-9][0-9]*)-web$'
           unstable="$(jq -r --arg pattern "$pattern" \
             '[.[][] | select(.draft == false and .published_at != null) |
               select(.tag_name | test($pattern))] |
@@ -139,10 +145,10 @@ jobs:
               sort_by(.published_at, .id) | last | .tag_name // empty' <<< "$releases")"
 
           download_release() {
-            local tag="$1" destination="$2" archive="$RUNNER_TEMP/$1.zip"
+            local tag="$1" destination="$2" archive="$RUNNER_TEMP/${GITHUB_REPOSITORY##*/}-$1.zip"
             if [[ ! -f "$archive" ]]; then
               gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
-                --pattern "$tag.zip" --dir "$RUNNER_TEMP"
+                --pattern "${GITHUB_REPOSITORY##*/}-$tag.zip" --dir "$RUNNER_TEMP"
             fi
             mkdir -p "$destination"
             unzip -q "$archive" -d "$destination"
